@@ -1,44 +1,77 @@
-# Nightscout TV
+<div align="center">
+  <img src="app/src/main/res/mipmap-nodpi/ic_launcher.png" width="190" alt="Nightscout TV app icon" />
+  <h1>Nightscout TV</h1>
+  <p><strong>Live glucose readings on your Android TV.</strong></p>
+  <p>
+    <a href="https://github.com/marcioamaro/nightscout-tv-android/releases/latest"><img src="https://img.shields.io/github/v/release/marcioamaro/nightscout-tv-android?label=latest%20release" alt="Latest release" /></a>
+    <a href="https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.0.0.apk"><img src="https://img.shields.io/badge/Download-Android%20APK-3DDC84?logo=android&logoColor=white" alt="Download APK" /></a>
+    <img src="https://img.shields.io/badge/Platform-Android%20TV-4285F4?logo=androidtv&logoColor=white" alt="Android TV" />
+  </p>
+</div>
 
-An Android TV app that displays the latest Nightscout glucose reading and a compact floating window over other apps.
+---
+
+Nightscout TV displays your latest glucose reading full screen or in a compact floating window over other apps. The interface is in English and is designed for Android TV, including Android TV 11.
+
+## Download
+
+**[Download Nightscout TV v1.0.0 APK](https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.0.0.apk)** from GitHub Releases.
+
+Install with ADB:
+
+```bash
+adb install -r nightscout-tv-android-v1.0.0.apk
+adb shell am start -n app.nightscout.tv/.MainActivity
+```
+
+To install wirelessly, connect ADB to the TV first. Enable Developer options and Wireless debugging on the TV, pair using its pairing code, then run `adb connect TV_IP:PORT`.
 
 ## Features
 
-- Configure a Nightscout base URL and access token. Credentials are stored in the app's private preferences and sent in HTTP headers.
-- Choose mg/dL or mmol/L and customize four glucose thresholds: critical low, low, high, and critical high.
-- Set floating-window opacity and width/height. Text scales with the window.
-- Preview the glucose threshold colors before saving.
-- Diagnose common HTTP, DNS, timeout, TLS, and URL errors.
-- Refresh readings every 60 seconds from `/api/v1/entries.json?count=2`.
-- Show glucose, trend arrow, delta, and reading age in the floating window.
-- Request Android's draw-over-other-apps permission when first needed. Designed for Android TV 11 and newer.
+- Full-screen glucose reading with trend arrow, delta, and reading age.
+- Compact floating glucose window that stays over other TV apps.
+- Adjustable window width, height, and opacity. Text scales with the window.
+- Choose **mg/dL** or **mmol/L**.
+- Customize critical-low, low, high, and critical-high thresholds, with color preview.
+- Connection diagnostics for common URL, HTTP, DNS, timeout, and TLS errors.
+- Automatic refresh every 60 seconds from Nightscout API v1.
+- Nightscout URL and token fields can be hidden after saving and reopened when needed.
 
-## Build
+The floating window uses Android's draw-over-other-apps permission. It is an overlay for Android TV, rather than Android's native phone-style Picture-in-Picture mode.
 
-Requirements: JDK 17+, Android SDK Platform 35, Android Gradle Plugin 8.9.2/Gradle 8.11.1, and `adb`.
+## Set up Nightscout
+
+1. Open **Configure access** and enter the base URL of your Nightscout site, such as `https://my-nightscout.example`.
+2. Enter an access token if your site requires one. The token is sent in request headers and is not added to the URL.
+3. Choose units and set glucose thresholds, opacity, and floating-window dimensions.
+4. Select **Save changes**, then **Open floating window**. Allow the overlay permission when Android asks.
+
+Use the site base URL only; do not add `/api/v1/entries.json`. The app requests `/api/v1/entries.json?count=2` itself.
+
+Default thresholds are 55 / 70 / 180 / 250 mg/dL. Readings below the critical-low or above the critical-high threshold are red; low and high readings are yellow; readings between the low and high limits are green.
+
+## Build from source
+
+Requirements: JDK 17+, Android SDK Platform 35, and the included Gradle wrapper.
 
 ```bash
 ./gradlew assembleDebug
 ```
 
-Install over USB or wireless ADB:
+The APK is created at `app/build/outputs/apk/debug/app-debug.apk`. For a connected TV or Android device:
 
 ```bash
 adb devices
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n app.nightscout.tv/.MainActivity
 ```
 
-For wireless ADB, enable Developer options and Wireless debugging on the TV, pair using the pairing code shown on screen, then connect to the TV's ADB host and port.
+## Project details
 
-## Nightscout setup
-
-Enter only the Nightscout base URL, for example `https://my-nightscout.example`, without an API path. The app requests `/api/v1/entries.json`. A token is optional for public instances. The token is never added to the URL.
-
-## Threshold colors
-
-The default thresholds are 55/70/180/250 mg/dL. Values below the critical-low or above the critical-high threshold are red; low/high values are yellow; values within range are green. Thresholds are stored internally as mg/dL and converted when mmol/L is selected.
+- Application ID: `app.nightscout.tv`
+- Minimum Android version: Android 8.0 (API 26)
+- Target SDK: 35
+- Current release: 1.0.0
 
 ## License
 
-No license has been added yet. All rights remain with the copyright holder unless a license is added.
+No open-source license is currently provided. All rights remain with the copyright holder.
