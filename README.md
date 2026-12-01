@@ -13,6 +13,14 @@
 
 Nightscout TV displays your latest glucose reading full screen or in a compact floating window over other apps. The interface is in English and is designed for Android TV, including Android TV 11.
 
+Nightscout TV is an independent project and is not officially affiliated with, endorsed by, or connected to Nightscout.
+
+## App screenshot
+
+This is a real screenshot of Nightscout TV running on an Android TV:
+
+![Real screenshot of the Nightscout TV app running on an Android TV](tv-screenshot.png)
+
 ## Download
 
 **[Download Nightscout TV v1.0.0 APK](https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.0.0.apk)** from GitHub Releases.
