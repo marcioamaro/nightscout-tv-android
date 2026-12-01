@@ -38,13 +38,6 @@ class MainActivity : Activity() {
     private var overlayDetail: TextView? = null
     private var statusMessage: TextView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
-    private var resizeEdges = 0
-    private var resizeStartX = 0f
-    private var resizeStartY = 0f
-    private var resizeStartWidth = 0
-    private var resizeStartHeight = 0
-    private var resizeStartWindowX = 0
-    private var resizeStartWindowY = 0
     private var latest: Reading? = null
     private var prior: Reading? = null
     private var refresh: Runnable? = null
@@ -338,6 +331,12 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show()
         }
         actions.addView(save)
+        val closeSettings = Button(this).apply {
+            text = "Close settings"; isAllCaps = false
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(65, 75, 90))
+        }
+        closeSettings.setOnClickListener { moveTaskToBack(true) }
+        actions.addView(closeSettings)
         settingsColumn.addView(actions)
         statusMessage = TextView(this).apply {
             text = if (prefs.getLong("saved_at", 0L) > 0L) "Settings saved on this device." else "Edit the options and save to keep your changes."
@@ -510,6 +509,7 @@ class MainActivity : Activity() {
     }
 
     private fun openFloatingWindow() {
+        if (overlayView != null || overlayParams != null) return
         if (!Settings.canDrawOverlays(this)) {
             launchOverlaySettings(true)
             return
@@ -534,7 +534,7 @@ class MainActivity : Activity() {
     }
 
     private fun showFloatingWindow() {
-        if (overlayView != null || !Settings.canDrawOverlays(this)) return
+        if (overlayView != null || overlayParams != null || !Settings.canDrawOverlays(this)) return
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -544,11 +544,6 @@ class MainActivity : Activity() {
                 setStroke(dp(1), Color.rgb(65, 91, 124))
             }
         }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val drag = TextView(this).apply {
-            text = ""; gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(drag, LinearLayout.LayoutParams(-1, dp(14)))
         val readingRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         overlayTrend = TextView(this).apply {
             text = trendArrow(latest?.direction); textSize = 28f; gravity = Gravity.CENTER
@@ -574,27 +569,32 @@ class MainActivity : Activity() {
 
         val defaultWidth = prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP)
         val defaultHeight = prefs.getInt("overlay_height_dp", DEFAULT_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP)
+        val widthPx = dp(defaultWidth)
+        val heightPx = dp(defaultHeight)
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val savedX = prefs.getInt("overlay_x_dp", 24)
+        val savedY = prefs.getInt("overlay_y_dp", -1)
         val layout = WindowManager.LayoutParams(
-            dp(defaultWidth), dp(defaultHeight),
+            widthPx, heightPx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = dp(24)
-            y = (resources.displayMetrics.heightPixels - dp(defaultHeight + 12)).coerceAtLeast(dp(8))
+            x = dp(savedX).coerceIn(0, (screenWidth - widthPx).coerceAtLeast(0))
+            val initialY = if (savedY >= 0) dp(savedY) else screenHeight - dp(defaultHeight + 12)
+            y = initialY.coerceIn(0, (screenHeight - heightPx).coerceAtLeast(0))
         }
         overlayParams = layout
         overlayView = panel
         panel.alpha = prefs.getInt("opacity", 100) / 100f
         updateOverlayTextSize(layout.width, layout.height)
-        // Keep a narrow, invisible drag strip above the reading without adding labels or symbols.
-        header.minimumHeight = dp(1)
-        panel.setOnTouchListener { view, event -> handleResizeTouch(view, event, layout, forceCorner = false) }
-        installResizeHandles(panel, layout)
+        installWindowDrag(panel, layout)
         try {
             (getSystemService(WINDOW_SERVICE) as WindowManager).addView(panel, layout)
+            persistFloatingWindowGeometry(layout)
             moveTaskToBack(true)
         } catch (_: Exception) {
             overlayView = null; overlayParams = null
@@ -602,81 +602,26 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun installDragHandle(handle: View, layout: WindowManager.LayoutParams) {
+    private fun installWindowDrag(panel: View, layout: WindowManager.LayoutParams) {
         var startX = 0f; var startY = 0f; var originX = 0; var originY = 0
-        handle.setOnTouchListener { _, event ->
+        panel.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> { startX = event.rawX; startY = event.rawY; originX = layout.x; originY = layout.y; true }
                 MotionEvent.ACTION_MOVE -> {
-                    layout.x = (originX - (event.rawX - startX)).toInt().coerceAtLeast(0)
-                    layout.y = (originY + (event.rawY - startY)).toInt().coerceAtLeast(0)
+                    layout.x = (originX - (event.rawX - startX)).toInt()
+                        .coerceIn(0, (resources.displayMetrics.widthPixels - layout.width).coerceAtLeast(0))
+                    layout.y = (originY + (event.rawY - startY)).toInt()
+                        .coerceIn(0, (resources.displayMetrics.heightPixels - layout.height).coerceAtLeast(0))
                     runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(overlayView, layout) }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    persistFloatingWindowGeometry(layout)
                     true
                 }
                 else -> true
             }
         }
-    }
-
-    private fun installResizeHandles(panel: View, layout: WindowManager.LayoutParams) {
-        panel.setOnTouchListener { view, event -> handleResizeTouch(view, event, layout, forceCorner = false) }
-    }
-
-    private fun handleResizeTouch(
-        view: View,
-        event: MotionEvent,
-        layout: WindowManager.LayoutParams,
-        forceCorner: Boolean
-    ): Boolean {
-        val minSize = dp(MIN_WINDOW_SIZE_DP)
-        val maxWidth = minOf(dp(MAX_WINDOW_SIZE_DP), (resources.displayMetrics.widthPixels * .85f).toInt()).coerceAtLeast(minSize)
-        val maxHeight = minOf(dp(MAX_WINDOW_SIZE_DP), (resources.displayMetrics.heightPixels * .85f).toInt()).coerceAtLeast(minSize)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                resizeEdges = if (forceCorner) EDGE_RIGHT or EDGE_BOTTOM else hitResizeEdge(event.x, event.y, view.width, view.height)
-                if (resizeEdges == 0) return false
-                resizeStartX = event.rawX; resizeStartY = event.rawY
-                resizeStartWidth = layout.width; resizeStartHeight = layout.height
-                resizeStartWindowX = layout.x; resizeStartWindowY = layout.y
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (resizeEdges == 0) return false
-                val dx = (event.rawX - resizeStartX).toInt()
-                val dy = (event.rawY - resizeStartY).toInt()
-                if ((resizeEdges and EDGE_LEFT) != 0) {
-                    layout.width = (resizeStartWidth - dx).coerceIn(minSize, maxWidth)
-                } else if ((resizeEdges and EDGE_RIGHT) != 0) {
-                    layout.width = (resizeStartWidth + dx).coerceIn(minSize, maxWidth)
-                    layout.x = (resizeStartWindowX - (layout.width - resizeStartWidth)).coerceAtLeast(0)
-                }
-                if ((resizeEdges and EDGE_TOP) != 0) {
-                    layout.height = (resizeStartHeight - dy).coerceIn(minSize, maxHeight)
-                    layout.y = (resizeStartWindowY + (resizeStartHeight - layout.height)).coerceAtLeast(0)
-                } else if ((resizeEdges and EDGE_BOTTOM) != 0) {
-                    layout.height = (resizeStartHeight + dy).coerceIn(minSize, maxHeight)
-                }
-                runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(overlayView, layout) }
-                updateOverlayTextSize(layout.width, layout.height)
-                return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val wasResizing = resizeEdges != 0
-                resizeEdges = 0
-                return wasResizing
-            }
-        }
-        return resizeEdges != 0
-    }
-
-    private fun hitResizeEdge(x: Float, y: Float, width: Int, height: Int): Int {
-        val edgeSize = dp(18)
-        var edges = 0
-        if (x <= edgeSize) edges = edges or EDGE_LEFT
-        if (x >= width - edgeSize) edges = edges or EDGE_RIGHT
-        if (y <= edgeSize) edges = edges or EDGE_TOP
-        if (y >= height - edgeSize) edges = edges or EDGE_BOTTOM
-        return edges
     }
 
     private fun updateOverlayTextSize(width: Int, height: Int) {
@@ -690,8 +635,21 @@ class MainActivity : Activity() {
         val params = overlayParams ?: return
         params.width = dp(widthDp.coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
         params.height = dp(heightDp.coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
+        params.x = params.x.coerceIn(0, (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0))
+        params.y = params.y.coerceIn(0, (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0))
         runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(overlayView, params) }
         updateOverlayTextSize(params.width, params.height)
+        persistFloatingWindowGeometry(params)
+    }
+
+    private fun persistFloatingWindowGeometry(layout: WindowManager.LayoutParams) {
+        val density = resources.displayMetrics.density
+        prefs.edit()
+            .putInt("overlay_width_dp", (layout.width / density).roundToInt().coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
+            .putInt("overlay_height_dp", (layout.height / density).roundToInt().coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
+            .putInt("overlay_x_dp", (layout.x / density).roundToInt().coerceAtLeast(0))
+            .putInt("overlay_y_dp", (layout.y / density).roundToInt().coerceAtLeast(0))
+            .apply()
     }
 
     private fun removeFloatingWindow() {
@@ -700,10 +658,6 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        private const val EDGE_LEFT = 1
-        private const val EDGE_TOP = 2
-        private const val EDGE_RIGHT = 4
-        private const val EDGE_BOTTOM = 8
         private const val MIN_WINDOW_SIZE_DP = 10
         private const val DEFAULT_WINDOW_SIZE_DP = 50
         private const val MAX_WINDOW_SIZE_DP = 300
