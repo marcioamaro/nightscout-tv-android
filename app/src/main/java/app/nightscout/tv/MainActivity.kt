@@ -108,7 +108,7 @@ class MainActivity : Activity() {
         val floating = Button(this).apply {
             text = if (overlayView == null) "Open floating window" else "Close floating window"
             isAllCaps = false
-            textSize = 18f
+            textSize = 16f
             backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(20, 119, 210))
         }
         floating.setOnClickListener {
@@ -131,7 +131,7 @@ class MainActivity : Activity() {
         columns.addView(settingsColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         page.addView(columns, LinearLayout.LayoutParams(-1, -2))
         connectionColumn.addView(readingSummary, LinearLayout.LayoutParams(-1, -2))
-        connectionColumn.addView(floating, params(width = dp(420), bottom = 12))
+        connectionColumn.addView(floating, params(width = -1, bottom = 12))
 
         val connectionCard = settingsCard()
         connectionCard.addView(sectionLabel("NIGHTSCOUT CONNECTION"), params(bottom = 12))
@@ -153,7 +153,7 @@ class MainActivity : Activity() {
         }
         url.imeOptions = EditorInfo.IME_ACTION_NEXT
         enableTvKeyboard(url)
-        accessFields.addView(url, LinearLayout.LayoutParams(dp(540), dp(48)).apply { bottomMargin = dp(10) })
+        accessFields.addView(url, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(10) })
         accessFields.addView(settingLabel("Access token"), params(bottom = 4))
 
         val token = EditText(this).apply {
@@ -170,9 +170,11 @@ class MainActivity : Activity() {
         }
         enableTvKeyboard(token)
         val tokenRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.START }
-        tokenRow.addView(token, LinearLayout.LayoutParams(dp(540), dp(48)))
+        tokenRow.addView(token, LinearLayout.LayoutParams(-1, dp(48)))
         val visibility = Button(this).apply {
-            text = "Show"; isAllCaps = false; contentDescription = "Show or hide token"
+            text = "Show token"; isAllCaps = false; contentDescription = "Show or hide token"
+            textSize = 12f
+            setTextColor(Color.WHITE)
             backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(38, 53, 72))
         }
         visibility.setOnClickListener {
@@ -181,15 +183,16 @@ class MainActivity : Activity() {
             token.inputType = android.text.InputType.TYPE_CLASS_TEXT or if (currentlyVisible)
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             token.setSelection(cursor.coerceAtMost(token.text.length))
-            visibility.text = if (currentlyVisible) "Show" else "Hide"
+            visibility.text = if (currentlyVisible) "Show token" else "Hide token"
             token.requestFocus()
             requestKeyboard(token)
         }
         tokenRow.addView(visibility, LinearLayout.LayoutParams(dp(110), dp(40)).apply { topMargin = dp(6) })
-        accessFields.addView(tokenRow, params(width = dp(540), bottom = 4))
+        accessFields.addView(tokenRow, params(width = -1, bottom = 4))
         val configureAccess = Button(this).apply {
             text = "Configure access again"
             isAllCaps = false
+            textSize = 14f
             this.visibility = if (prefs.getLong("saved_at", 0L) > 0L) View.VISIBLE else View.GONE
             backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(38, 53, 72))
         }
@@ -200,8 +203,8 @@ class MainActivity : Activity() {
             requestKeyboard(url)
         }
         if (prefs.getLong("saved_at", 0L) > 0L) accessFields.visibility = View.GONE
-        connectionCard.addView(accessFields)
-        connectionCard.addView(configureAccess, params(top = 6))
+        connectionCard.addView(accessFields, LinearLayout.LayoutParams(-1, -2))
+        connectionCard.addView(configureAccess, params(width = -1, top = 6))
         connectionColumn.addView(connectionCard, LinearLayout.LayoutParams(-1, -2))
 
         val controls = settingsCard()
