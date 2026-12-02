@@ -15,11 +15,15 @@ Nightscout TV displays your latest glucose reading full screen or in a compact f
 
 Nightscout TV is an independent project and is not officially affiliated with, endorsed by, or connected to Nightscout.
 
-## App screenshot
+## App screenshots
 
 This is a real screenshot of Nightscout TV running on an Android TV:
 
 ![Real screenshot of the Nightscout TV app running on an Android TV](tv-screenshot.png)
+
+Real example of the floating glucose window displayed over another Android TV app (top-right corner):
+
+![Real example of the Nightscout TV floating window over another Android TV app](tv-floating-window.png)
 
 ## Download
 
