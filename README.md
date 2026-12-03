@@ -17,10 +17,6 @@ Nightscout TV is an independent project and is not officially affiliated with, e
 
 ## App screenshots
 
-This is a real screenshot of Nightscout TV running on an Android TV:
-
-![Real screenshot of the Nightscout TV app running on an Android TV](tv-screenshot.png)
-
 Real example of the floating glucose window displayed over another Android TV app (top-right corner):
 
 ![Real example of the Nightscout TV floating window over another Android TV app](tv-floating-window.png)
