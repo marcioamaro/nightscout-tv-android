@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private var glucoseText: TextView? = null
     private var trendText: TextView? = null
     private var detailText: TextView? = null
+    private var readingStatusText: TextView? = null
     private var overlayView: LinearLayout? = null
     private var overlayGlucose: TextView? = null
     private var overlayTrend: TextView? = null
@@ -59,23 +60,60 @@ class MainActivity : Activity() {
     private fun render() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(32), dp(12), dp(32), dp(12))
+            gravity = Gravity.TOP
+            setPadding(dp(32), dp(16), dp(32), dp(12))
             setBackgroundColor(backgroundColor())
         }
         root = page
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val mark = TextView(this).apply {
+            text = "NS"; textSize = 20f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(5, 25, 42))
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(33, 139, 232), Color.rgb(84, 201, 238))).apply { cornerRadius = dp(12).toFloat() }
+        }
+        header.addView(mark, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(14) })
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        brand.addView(TextView(this).apply {
+            text = "Nightscout TV"; textSize = 23f
+            setTextColor(Color.rgb(244, 248, 255)); setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+        })
+        brand.addView(TextView(this).apply {
+            text = "CONFIGURATION · ANDROID TV"; textSize = 11f; letterSpacing = .1f
+            setTextColor(Color.rgb(149, 166, 187))
+        })
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val badge = TextView(this).apply {
+            text = if (prefs.getLong("saved_at", 0L) > 0L) "SETTINGS SAVED ON THIS DEVICE" else "NIGHTSCOUT SETUP REQUIRED"
+            textSize = 11f; gravity = Gravity.CENTER
+            setTextColor(if (prefs.getLong("saved_at", 0L) > 0L) Color.rgb(185, 242, 210) else Color.rgb(255, 210, 120))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(18, 43, 60)); cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.rgb(45, 83, 109))
+            }
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+        }
+        header.addView(badge)
+        page.addView(header, LinearLayout.LayoutParams(-1, dp(64)).apply { bottomMargin = dp(12) })
+        val divider = View(this).apply { setBackgroundColor(Color.rgb(35, 54, 75)) }
+        page.addView(divider, LinearLayout.LayoutParams(-1, dp(1)).apply { bottomMargin = dp(14) })
+
         val readingRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
         trendText = TextView(this).apply {
-            text = trendArrow(latest?.direction); textSize = 82f; gravity = Gravity.CENTER
+            text = trendArrow(latest?.direction); textSize = 50f; gravity = Gravity.CENTER
             setTextColor(readingColor(latest?.sgv))
             visibility = if (isGlucoseStale()) View.GONE else View.VISIBLE
         }
         glucoseText = TextView(this).apply {
             text = glucoseDisplayText()
-            textSize = 96f
+            textSize = 58f
             gravity = Gravity.CENTER
             setTextColor(glucoseDisplayColor())
             setTypeface(android.graphics.Typeface.DEFAULT, if (isGlucoseStale()) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
@@ -84,7 +122,7 @@ class MainActivity : Activity() {
         readingRow.addView(trendText, LinearLayout.LayoutParams(-2, -2))
         detailText = TextView(this).apply {
             text = detail()
-            textSize = 24f
+            textSize = 17f
             gravity = Gravity.CENTER
             setTextColor(detailColor())
             maxLines = 2
@@ -92,11 +130,27 @@ class MainActivity : Activity() {
         val readingSummary = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            setPadding(dp(10), dp(18), dp(10), dp(18))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(5, 9, 15)); cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.rgb(37, 53, 72))
+            }
         }
         readingSummary.addView(readingRow, LinearLayout.LayoutParams(-1, -2))
+        readingStatusText = TextView(this).apply {
+            text = if (isGlucoseStale()) "Reading is stale" else ""
+            textSize = 15f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(255, 133, 133))
+            visibility = if (isGlucoseStale()) View.VISIBLE else View.GONE
+        }
+        readingSummary.addView(readingStatusText, params(top = 2))
         readingSummary.addView(detailText, LinearLayout.LayoutParams(-1, -2))
-        val settingsContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        val settingsScroll = ScrollView(this).apply { addView(settingsContent) }
+        val settingsContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.TOP }
+        val settingsScroll = ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            addView(settingsContent)
+        }
         addSettings(settingsContent, readingSummary)
         page.addView(settingsScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(page)
@@ -125,14 +179,18 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
         }
-        columns.addView(connectionColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
-        columns.addView(settingsColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        columns.addView(connectionColumn, LinearLayout.LayoutParams(0, -2, .32f).apply { rightMargin = dp(8) })
+        columns.addView(settingsColumn, LinearLayout.LayoutParams(0, -2, .68f).apply { leftMargin = dp(8) })
         page.addView(columns, LinearLayout.LayoutParams(-1, -2))
-        connectionColumn.addView(readingSummary, LinearLayout.LayoutParams(-1, -2))
-        connectionColumn.addView(floating, params(width = -1, bottom = 12))
+        val readingCard = settingsCard().apply {
+            addView(sectionLabel("READING PREVIEW"), params(width = -1, bottom = 12))
+            addView(readingSummary, LinearLayout.LayoutParams(-1, -2))
+            addView(floating, params(width = -1, top = 10))
+        }
+        connectionColumn.addView(readingCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
         val connectionCard = settingsCard()
-        connectionCard.addView(sectionLabel("NIGHTSCOUT CONNECTION"), params(bottom = 12))
+        connectionCard.addView(sectionLabel("NIGHTSCOUT CONNECTION"), params(width = -1, bottom = 12))
         val accessFields = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -206,7 +264,7 @@ class MainActivity : Activity() {
         connectionColumn.addView(connectionCard, LinearLayout.LayoutParams(-1, -2))
 
         val controls = settingsCard()
-        controls.addView(sectionLabel("UNITS AND GLUCOSE RANGES"), params(bottom = 8))
+        controls.addView(sectionLabel("UNITS AND GLUCOSE RANGES"), params(width = -1, bottom = 8))
         val unitRow = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         unitRow.addView(settingLabel("Units"), LinearLayout.LayoutParams(dp(130), dp(56)))
         val unit = Spinner(this).apply {
@@ -220,19 +278,18 @@ class MainActivity : Activity() {
         val thresholds = (0..3).map { index -> thresholdInput(index, unit.selectedItemPosition == 1) }
         val limits = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
         val limitRows = listOf("Critical low", "Low", "High", "Critical high")
-        limitRows.chunked(2).forEachIndexed { row, labels ->
-            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            labels.forEachIndexed { col, label ->
-                val i = row * 2 + col
-                val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-                cell.addView(TextView(this@MainActivity).apply {
-                    text = label; textSize = 12f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
-                })
-                cell.addView(thresholds[i], LinearLayout.LayoutParams(dp(112), dp(48)))
-                line.addView(cell, LinearLayout.LayoutParams(dp(124), -2))
-            }
-            limits.addView(line)
+        val limitLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        limitRows.forEachIndexed { index, label ->
+            val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+            cell.addView(TextView(this@MainActivity).apply {
+                text = label; textSize = 12f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+            })
+            cell.addView(thresholds[index], LinearLayout.LayoutParams(-1, dp(48)))
+            limitLine.addView(cell, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (index < limitRows.lastIndex) rightMargin = dp(8)
+            })
         }
+        limits.addView(limitLine, LinearLayout.LayoutParams(-1, -2))
         controls.addView(limits)
         val opacityControls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         val opacityLabel = TextView(this).apply { text = "Opacity"; textSize = 14f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER }
@@ -905,6 +962,9 @@ class MainActivity : Activity() {
         trendText?.visibility = if (isGlucoseStale()) View.GONE else View.VISIBLE
         detailText?.text = detail()
         detailText?.setTextColor(detailColor())
+        readingStatusText?.text = if (isGlucoseStale()) "Reading is stale" else ""
+        readingStatusText?.setTextColor(Color.rgb(255, 133, 133))
+        readingStatusText?.visibility = if (isGlucoseStale()) View.VISIBLE else View.GONE
         overlayGlucose?.text = glucoseDisplayText()
         overlayGlucose?.setTextColor(glucoseDisplayColor())
         overlayTrend?.text = trendArrow(latest?.direction)
