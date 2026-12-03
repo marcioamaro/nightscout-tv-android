@@ -19,6 +19,7 @@ import android.view.WindowManager
 import android.widget.*
 import org.json.JSONArray
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
@@ -41,6 +42,7 @@ class MainActivity : Activity() {
     private var latest: Reading? = null
     private var prior: Reading? = null
     private var refresh: Runnable? = null
+    private var ageTick: Runnable? = null
     private var pendingOverlay = false
 
     data class Reading(val sgv: Int, val timestamp: Long, val direction: String)
@@ -50,6 +52,7 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         render()
         refreshData()
+        scheduleAgeTick()
         promptOverlayPermissionOnFirstLaunch()
     }
 
@@ -58,7 +61,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(32), dp(12), dp(32), dp(12))
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(backgroundColor())
         }
         root = page
         val readingRow = LinearLayout(this).apply {
@@ -67,13 +70,15 @@ class MainActivity : Activity() {
         }
         trendText = TextView(this).apply {
             text = trendArrow(latest?.direction); textSize = 82f; gravity = Gravity.CENTER
-            setTextColor(glucoseColor(latest?.sgv))
+            setTextColor(readingColor(latest?.sgv))
+            visibility = if (isGlucoseStale()) View.GONE else View.VISIBLE
         }
         glucoseText = TextView(this).apply {
-            text = latest?.let(::formatOverlayGlucose) ?: "—"
+            text = glucoseDisplayText()
             textSize = 96f
             gravity = Gravity.CENTER
-            setTextColor(glucoseColor(latest?.sgv))
+            setTextColor(glucoseDisplayColor())
+            setTypeface(android.graphics.Typeface.DEFAULT, if (isGlucoseStale()) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
         readingRow.addView(glucoseText, LinearLayout.LayoutParams(-2, -2))
         readingRow.addView(trendText, LinearLayout.LayoutParams(-2, -2))
@@ -81,7 +86,7 @@ class MainActivity : Activity() {
             text = detail()
             textSize = 24f
             gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
+            setTextColor(detailColor())
             maxLines = 2
         }
         val readingSummary = LinearLayout(this).apply {
@@ -102,7 +107,7 @@ class MainActivity : Activity() {
             text = if (overlayView == null) "Open floating window" else "Close floating window"
             isAllCaps = false
             textSize = 16f
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(20, 119, 210))
+            applyButtonStyle(Color.rgb(20, 119, 210))
         }
         floating.setOnClickListener {
             if (overlayView == null) openFloatingWindow() else removeFloatingWindow()
@@ -168,7 +173,7 @@ class MainActivity : Activity() {
             text = "Show token"; isAllCaps = false; contentDescription = "Show or hide token"
             textSize = 12f
             setTextColor(Color.WHITE)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(38, 53, 72))
+            applyButtonStyle(Color.rgb(38, 53, 72))
         }
         visibility.setOnClickListener {
             val cursor = token.selectionStart.coerceAtLeast(0)
@@ -187,7 +192,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             textSize = 14f
             this.visibility = if (prefs.getLong("saved_at", 0L) > 0L) View.VISIBLE else View.GONE
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(38, 53, 72))
+            applyButtonStyle(Color.rgb(38, 53, 72))
         }
         configureAccess.setOnClickListener {
             accessFields.visibility = View.VISIBLE
@@ -207,6 +212,7 @@ class MainActivity : Activity() {
         val unit = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("mg/dL", "mmol/L"))
             setSelection(if (prefs.getString("unit", "mg") == "mmol") 1 else 0)
+            applyFocusOutline()
         }
         unitRow.addView(unit, LinearLayout.LayoutParams(dp(160), dp(56)))
         controls.addView(unitRow)
@@ -239,11 +245,12 @@ class MainActivity : Activity() {
         val opacity = SeekBar(this).apply {
             max = 100
             progress = prefs.getInt("opacity", 100)
+            applyFocusOutline()
         }
         opacityControls.addView(opacity, LinearLayout.LayoutParams(0, dp(48), 1f))
         val preview = Button(this).apply {
             text = "Preview"; textSize = 12f; isAllCaps = false
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(38, 53, 72))
+            applyButtonStyle(Color.rgb(38, 53, 72))
         }
         preview.setOnClickListener {
             val levels = readThresholds(thresholds, unit.selectedItemPosition == 1)
@@ -255,6 +262,84 @@ class MainActivity : Activity() {
         }
         opacityControls.addView(preview, LinearLayout.LayoutParams(dp(76), dp(44)))
         controls.addView(opacityControls)
+
+        controls.addView(settingLabel("Appearance and refresh"), params(top = 8, bottom = 4))
+        val backgroundColors = listOf("Black", "Dark blue", "Dark gray")
+        val textColors = listOf("By glucose range", "White", "Cyan", "Green", "Yellow", "Orange", "Red")
+        val themeNames = listOf("Custom", "Night", "High contrast", "Midnight blue", "Soft gray")
+        fun choiceRow(label: String, values: List<String>, preference: String, default: Int): Spinner {
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }
+            row.addView(settingLabel(label), LinearLayout.LayoutParams(dp(112), dp(48)))
+            val spinner = Spinner(this).apply {
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, values)
+                setSelection(prefs.getInt(preference, default).coerceIn(values.indices))
+                applyFocusOutline()
+            }
+            row.addView(spinner, LinearLayout.LayoutParams(0, dp(48), 1f))
+            controls.addView(row)
+            return spinner
+        }
+        val themeChoice = choiceRow("Theme", themeNames, "theme_index", 0)
+        val backgroundChoice = choiceRow("Background", backgroundColors, "background_color", 0)
+        val textChoice = choiceRow("Text color", textColors, "text_color", 0)
+        val refreshChoice = choiceRow("Refresh every", listOf("1 minute", "2 minutes", "5 minutes", "10 minutes"), "refresh_interval", 0)
+        val staleChoice = choiceRow("Show --- after", listOf("10 minutes", "15 minutes", "20 minutes", "30 minutes", "45 minutes"), "stale_after_index", 2)
+        var themedColors: Pair<Int, Int>? = when (themeChoice.selectedItemPosition) {
+            1 -> 0 to 0
+            2 -> 0 to 1
+            3 -> 1 to 2
+            4 -> 2 to 1
+            else -> null
+        }
+        themeChoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            private var initial = true
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (initial) { initial = false; return }
+                if (position == 0) return
+                val colors = when (position) {
+                    1 -> 0 to 0
+                    2 -> 0 to 1
+                    3 -> 1 to 2
+                    else -> 2 to 1
+                }
+                themedColors = colors
+                backgroundChoice.setSelection(colors.first)
+                textChoice.setSelection(colors.second)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        listOf(backgroundChoice, textChoice).forEach { spinner ->
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                private var initial = true
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (initial) { initial = false; return }
+                    val selectedColors = backgroundChoice.selectedItemPosition to textChoice.selectedItemPosition
+                    if (themedColors != null && selectedColors != themedColors) {
+                        themedColors = null
+                        themeChoice.setSelection(0)
+                    }
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+        }
+
+        controls.addView(settingLabel("Floating window content"), params(top = 8, bottom = 2))
+        fun contentToggle(label: String, key: String, default: Boolean = true): CheckBox {
+            val check = CheckBox(this).apply {
+                text = label
+                isChecked = prefs.getBoolean(key, default)
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(115, 225, 255))
+                applyFocusOutline()
+            }
+            controls.addView(check, LinearLayout.LayoutParams(-1, dp(44)))
+            return check
+        }
+        val showTrend = contentToggle("Trend arrow", "overlay_show_trend")
+        val showUnit = contentToggle("Unit", "overlay_show_unit")
+        val showDelta = contentToggle("Glucose change (delta)", "overlay_show_delta")
+        val showAge = contentToggle("Reading age", "overlay_show_age")
         var windowWidthDp = prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP)
         var windowHeightDp = prefs.getInt("overlay_height_dp", DEFAULT_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP)
         controls.addView(settingLabel("Window size"), params(top = 6, bottom = 2))
@@ -295,24 +380,33 @@ class MainActivity : Activity() {
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
         val save = Button(this).apply {
             text = "Save changes"; isAllCaps = false
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(20, 119, 210))
+            applyButtonStyle(Color.rgb(20, 119, 210))
         }
         save.setOnClickListener {
             val enteredUrl = url.text.toString().trim()
             val base = normalizeNightscoutBase(enteredUrl)
-            if (enteredUrl.isNotBlank() && !base.startsWith("https://", ignoreCase = true) && !base.startsWith("http://", ignoreCase = true)) {
-                statusMessage?.apply { text = "The URL must start with http:// or https://."; setTextColor(Color.rgb(255, 190, 70)) }
+            if (enteredUrl.isNotBlank() && !isValidNightscoutBase(base)) {
+                statusMessage?.apply { text = "Enter a valid Nightscout address using http:// or https:// and a server name."; setTextColor(Color.rgb(255, 190, 70)) }
                 return@setOnClickListener
             }
             val isMmol = unit.selectedItemPosition == 1
             val limitsMg = readThresholds(thresholds, isMmol)
             if (limitsMg == null) {
-                statusMessage?.apply { text = "Invalid thresholds. Use: critical low < low < high < critical high."; setTextColor(Color.rgb(255, 190, 70)) }
+                statusMessage?.apply { text = "Invalid thresholds. Use positive values up to 1000 mg/dL, in order: critical low < low < high < critical high."; setTextColor(Color.rgb(255, 190, 70)) }
                 return@setOnClickListener
             }
             val editor = prefs.edit().putString("url", base).putString("token", token.text.toString().trim())
                 .putString("unit", if (isMmol) "mmol" else "mg")
                 .putInt("opacity", opacity.progress)
+                .putInt("background_color", backgroundChoice.selectedItemPosition)
+                .putInt("text_color", textChoice.selectedItemPosition)
+                .putInt("theme_index", themeChoice.selectedItemPosition)
+                .putInt("refresh_interval", refreshChoice.selectedItemPosition)
+                .putInt("stale_after_index", staleChoice.selectedItemPosition)
+                .putBoolean("overlay_show_trend", showTrend.isChecked)
+                .putBoolean("overlay_show_unit", showUnit.isChecked)
+                .putBoolean("overlay_show_delta", showDelta.isChecked)
+                .putBoolean("overlay_show_age", showAge.isChecked)
                 .putInt("overlay_width_dp", widthSeek.progress + MIN_WINDOW_SIZE_DP)
                 .putInt("overlay_height_dp", heightSeek.progress + MIN_WINDOW_SIZE_DP)
                 .putLong("saved_at", System.currentTimeMillis())
@@ -323,9 +417,13 @@ class MainActivity : Activity() {
                 return@setOnClickListener
             }
             overlayView?.alpha = opacity.progress / 100f
+            page.setBackgroundColor(backgroundColor())
+            (overlayView?.background as? GradientDrawable)?.setColor(backgroundColor())
+            updateReadingUi()
             accessFields.visibility = View.GONE
             configureAccess.visibility = View.VISIBLE
             refreshData()
+            scheduleRefresh()
             updateReadingUi()
             statusMessage?.apply { text = "Settings saved on this device."; setTextColor(Color.rgb(112, 230, 165)) }
             Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show()
@@ -333,7 +431,7 @@ class MainActivity : Activity() {
         actions.addView(save)
         val closeSettings = Button(this).apply {
             text = "Close settings"; isAllCaps = false
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(65, 75, 90))
+            applyButtonStyle(Color.rgb(65, 75, 90))
         }
         closeSettings.setOnClickListener { moveTaskToBack(true) }
         actions.addView(closeSettings)
@@ -367,6 +465,40 @@ class MainActivity : Activity() {
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
     }
 
+    private fun Button.applyButtonStyle(normalColor: Int) {
+        val states = arrayOf(
+            intArrayOf(android.R.attr.state_focused),
+            intArrayOf(android.R.attr.state_pressed),
+            intArrayOf()
+        )
+        backgroundTintList = android.content.res.ColorStateList(
+            states,
+            intArrayOf(Color.rgb(105, 220, 255), Color.rgb(70, 190, 235), normalColor)
+        )
+        setTextColor(android.content.res.ColorStateList(
+            states,
+            intArrayOf(Color.rgb(5, 25, 42), Color.rgb(5, 25, 42), Color.WHITE)
+        ))
+        applyFocusOutline()
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    private fun View.applyFocusOutline() {
+        val border = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT)
+            cornerRadius = dp(8).toFloat()
+            setStroke(dp(3), Color.rgb(115, 225, 255))
+        }
+        val idle = GradientDrawable().apply { setColor(Color.TRANSPARENT) }
+        foreground = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), border)
+            addState(intArrayOf(android.R.attr.state_pressed), border)
+            addState(intArrayOf(), idle)
+        }
+        isFocusable = true
+    }
+
     private fun fieldBackground(focused: Boolean) = GradientDrawable().apply {
         setColor(if (focused) Color.rgb(20, 31, 45) else Color.rgb(16, 23, 33))
         cornerRadius = dp(8).toFloat()
@@ -389,6 +521,7 @@ class MainActivity : Activity() {
         val seek = SeekBar(this).apply {
             max = MAX_WINDOW_SIZE_DP - MIN_WINDOW_SIZE_DP
             progress = currentDp.coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP) - MIN_WINDOW_SIZE_DP
+            applyFocusOutline()
         }
         row.addView(seek, LinearLayout.LayoutParams(0, dp(48), 1f))
         row.addView(value, LinearLayout.LayoutParams(dp(58), dp(48)))
@@ -447,7 +580,7 @@ class MainActivity : Activity() {
 
     private fun readThresholds(fields: List<EditText>, mmol: Boolean): List<Float>? {
         val values = fields.map { parseThresholdMg(it.text.toString(), mmol) }
-        if (values.any { it == null || !it.isFinite() || it <= 0f }) return null
+        if (values.any { it == null || !it.isFinite() || it <= 0f || it > 1000f }) return null
         val finiteValues = values.map { it!! }
         if (finiteValues.zipWithNext().any { (low, high) -> low >= high }) return null
         return finiteValues
@@ -460,6 +593,12 @@ class MainActivity : Activity() {
         if (suffix != null) base = base.dropLast(suffix.length).trimEnd('/')
         return base
     }
+
+    private fun isValidNightscoutBase(base: String): Boolean = runCatching {
+        val uri = URI(base)
+        uri.isAbsolute && uri.scheme.lowercase(Locale.ROOT) in setOf("http", "https") &&
+            !uri.host.isNullOrBlank() && uri.rawUserInfo == null && uri.port <= 65535
+    }.getOrDefault(false)
 
     private fun showRangePreview(levels: List<Float>, mmol: Boolean, opacity: Int) {
         val samples = listOf(
@@ -540,29 +679,31 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 0)
             background = GradientDrawable().apply {
-                setColor(Color.BLACK); cornerRadius = dp(8).toFloat()
+                setColor(backgroundColor()); cornerRadius = dp(8).toFloat()
                 setStroke(dp(1), Color.rgb(65, 91, 124))
             }
         }
         val readingRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         overlayTrend = TextView(this).apply {
             text = trendArrow(latest?.direction); textSize = 28f; gravity = Gravity.CENTER
-            maxLines = 1; setTextColor(glucoseColor(latest?.sgv))
+            maxLines = 1; setTextColor(readingColor(latest?.sgv))
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            visibility = if (isGlucoseStale() || !prefs.getBoolean("overlay_show_trend", true)) View.GONE else View.VISIBLE
         }
         overlayGlucose = TextView(this).apply {
-            text = latest?.let(::formatOverlayGlucose) ?: "—"; textSize = 24f; gravity = Gravity.CENTER
+            text = glucoseDisplayText(); textSize = 24f; gravity = Gravity.CENTER
             maxLines = 1
-            setTextColor(glucoseColor(latest?.sgv))
+            setTextColor(glucoseDisplayColor())
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
         }
         // Wrap both values so the row can center them as one compact group.
         readingRow.addView(overlayGlucose, LinearLayout.LayoutParams(-2, -2))
         readingRow.addView(overlayTrend, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(3) })
         overlayDetail = TextView(this).apply {
-            text = detail(); textSize = 10f; gravity = Gravity.CENTER; setTextColor(Color.LTGRAY)
+            text = detail(overlay = true); textSize = 10f; gravity = Gravity.CENTER; setTextColor(detailColor())
             maxLines = 2
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            visibility = if (text.isBlank()) View.GONE else View.VISIBLE
         }
         panel.addView(readingRow, LinearLayout.LayoutParams(-1, -2))
         panel.addView(overlayDetail, LinearLayout.LayoutParams(-1, -2))
@@ -751,26 +892,31 @@ class MainActivity : Activity() {
         refresh?.let { root?.removeCallbacks(it) }
         if (isFinishing || isDestroyed) return
         refresh = Runnable { refreshData() }
-        root?.postDelayed(refresh!!, 60_000)
+        val minutes = listOf(1, 2, 5, 10)[prefs.getInt("refresh_interval", 0).coerceIn(0, 3)]
+        root?.postDelayed(refresh!!, minutes * 60_000L)
     }
 
     private fun updateReadingUi() {
-        glucoseText?.text = latest?.let(::formatOverlayGlucose) ?: "—"
-        glucoseText?.setTextColor(glucoseColor(latest?.sgv))
+        glucoseText?.text = glucoseDisplayText()
+        glucoseText?.setTextColor(glucoseDisplayColor())
+        glucoseText?.setTypeface(android.graphics.Typeface.DEFAULT, if (isGlucoseStale()) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         trendText?.text = trendArrow(latest?.direction)
-        trendText?.setTextColor(glucoseColor(latest?.sgv))
+        trendText?.setTextColor(readingColor(latest?.sgv))
+        trendText?.visibility = if (isGlucoseStale()) View.GONE else View.VISIBLE
         detailText?.text = detail()
-        detailText?.setTextColor(Color.LTGRAY)
-        overlayGlucose?.text = latest?.let(::formatOverlayGlucose) ?: "—"
-        overlayGlucose?.setTextColor(glucoseColor(latest?.sgv))
+        detailText?.setTextColor(detailColor())
+        overlayGlucose?.text = glucoseDisplayText()
+        overlayGlucose?.setTextColor(glucoseDisplayColor())
         overlayTrend?.text = trendArrow(latest?.direction)
-        overlayTrend?.setTextColor(glucoseColor(latest?.sgv))
-        overlayDetail?.text = detail()
-        overlayDetail?.setTextColor(Color.LTGRAY)
+        overlayTrend?.setTextColor(readingColor(latest?.sgv))
+        overlayTrend?.visibility = if (isGlucoseStale() || !prefs.getBoolean("overlay_show_trend", true)) View.GONE else View.VISIBLE
+        overlayDetail?.text = detail(overlay = true)
+        overlayDetail?.setTextColor(detailColor())
+        overlayDetail?.visibility = if (overlayDetail?.text.isNullOrBlank()) View.GONE else View.VISIBLE
     }
 
-    private fun detail(): String {
-        val now = latest ?: return "Configure Nightscout below"
+    private fun detail(overlay: Boolean = false): String {
+        val now = latest ?: return if (overlay) "" else "Configure Nightscout below"
         val delta = prior?.let { now.sgv - it.sgv }
         val deltaText = delta?.let { d ->
             if (prefs.getString("unit", "mg") == "mmol") String.format(Locale.getDefault(), "%+.1f", d / 18.0182)
@@ -778,8 +924,64 @@ class MainActivity : Activity() {
         } ?: "—"
         val minutes = ((System.currentTimeMillis() - now.timestamp).coerceAtLeast(0) / 60_000)
         val age = when { minutes < 1 -> "now"; minutes < 60 -> "${minutes} min ago"; else -> "${minutes / 60} hr ${minutes % 60} min ago" }
+        val stale = isGlucoseStale()
         val unit = if (prefs.getString("unit", "mg") == "mmol") "mmol/L" else "mg/dL"
-        return "$unit · Δ $deltaText\n$age"
+        val firstLine = buildList {
+            if (!overlay || prefs.getBoolean("overlay_show_unit", true)) add(unit)
+            if (!stale && (!overlay || prefs.getBoolean("overlay_show_delta", true))) add("Δ $deltaText")
+        }.joinToString(" · ")
+        val showAge = !overlay || prefs.getBoolean("overlay_show_age", true)
+        return listOf(firstLine.takeIf { it.isNotEmpty() }, age.takeIf { showAge })
+            .filterNotNull().joinToString("\n")
+    }
+
+    private fun isGlucoseStale(): Boolean = latest?.let {
+        val limitMinutes = listOf(10, 15, 20, 30, 45)[prefs.getInt("stale_after_index", 2).coerceIn(0, 4)]
+        System.currentTimeMillis() - it.timestamp > limitMinutes * 60_000L
+    } ?: false
+
+    private fun scheduleAgeTick() {
+        ageTick?.let { root?.removeCallbacks(it) }
+        if (isFinishing || isDestroyed) return
+        ageTick = Runnable {
+            updateReadingUi()
+            scheduleAgeTick()
+        }
+        root?.postDelayed(ageTick!!, 60_000)
+    }
+
+    private fun glucoseDisplayText(): String = when {
+        latest == null -> "—"
+        isGlucoseStale() -> "---"
+        else -> formatOverlayGlucose(latest!!)
+    }
+
+    private fun glucoseDisplayColor(): Int = if (isGlucoseStale()) Color.RED else readingColor(latest?.sgv)
+
+    private fun readingColor(sgv: Int?): Int = when (prefs.getInt("text_color", 0)) {
+        1 -> Color.WHITE
+        2 -> Color.CYAN
+        3 -> Color.rgb(112, 230, 165)
+        4 -> Color.YELLOW
+        5 -> Color.rgb(255, 190, 70)
+        6 -> Color.RED
+        else -> glucoseColor(sgv)
+    }
+
+    private fun detailColor(): Int = when (prefs.getInt("text_color", 0)) {
+        1 -> Color.WHITE
+        2 -> Color.CYAN
+        3 -> Color.rgb(112, 230, 165)
+        4 -> Color.YELLOW
+        5 -> Color.rgb(255, 190, 70)
+        6 -> Color.RED
+        else -> Color.LTGRAY
+    }
+
+    private fun backgroundColor(): Int = when (prefs.getInt("background_color", 0)) {
+        1 -> Color.rgb(8, 20, 38)
+        2 -> Color.rgb(28, 28, 28)
+        else -> Color.BLACK
     }
 
     private fun formatOverlayGlucose(reading: Reading): String = if (prefs.getString("unit", "mg") == "mmol")
@@ -822,6 +1024,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         refresh?.let { root?.removeCallbacks(it) }
         refresh = null
+        ageTick?.let { root?.removeCallbacks(it) }
+        ageTick = null
         removeFloatingWindow()
         super.onDestroy()
         io.shutdownNow()
