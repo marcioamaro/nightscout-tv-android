@@ -4,7 +4,7 @@
   <p><strong>Live glucose readings on your Android TV.</strong></p>
   <p>
     <a href="https://github.com/marcioamaro/nightscout-tv-android/releases/latest"><img src="https://img.shields.io/github/v/release/marcioamaro/nightscout-tv-android?label=latest%20release" alt="Latest release" /></a>
-    <a href="https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.4.5.apk"><img src="https://img.shields.io/badge/Download-Android%20APK-3DDC84?logo=android&logoColor=white" alt="Download APK" /></a>
+    <a href="https://github.com/marcioamaro/nightscout-tv-android/releases/latest"><img src="https://img.shields.io/badge/Download-Android%20APK-3DDC84?logo=android&logoColor=white" alt="Download latest APK" /></a>
     <img src="https://img.shields.io/badge/Platform-Android%20TV-4285F4?logo=androidtv&logoColor=white" alt="Android TV" />
   </p>
 </div>
@@ -27,12 +27,14 @@ Recreated 1080p Android TV configuration screen, matching the app's current layo
 
 ## Download
 
-**[Download Nightscout TV v1.4.5 APK](https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.4.5.apk)** from GitHub Releases.
+**[Download the latest Nightscout TV APK](https://github.com/marcioamaro/nightscout-tv-android/releases/latest)** from GitHub Releases. The APK filename includes its version number.
 
 Install with ADB:
 
+Replace `X.Y.Z` with the version in the downloaded APK filename:
+
 ```bash
-adb install -r nightscout-tv-android-v1.4.5.apk
+adb install -r /path/to/nightscout-tv-android-vX.Y.Z.apk
 adb shell am start -n app.nightscout.tv/.MainActivity
 ```
 
@@ -89,7 +91,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ### Creating a GitHub release
 
-Set `versionName` in `app/build.gradle.kts`, then push a matching version tag such as `v1.4.5`. The GitHub Actions release workflow checks that the tag matches the app version, builds the APK, and publishes it as `nightscout-tv-android-v1.4.5.apk`.
+Set `versionName` in `app/build.gradle.kts`, then push a matching version tag such as `vX.Y.Z`. The GitHub Actions release workflow checks that the tag matches the app version, builds the APK, and publishes it as `nightscout-tv-android-vX.Y.Z.apk`.
 
 ## Project details
 
@@ -99,7 +101,7 @@ Set `versionName` in `app/build.gradle.kts`, then push a matching version tag su
 - Application ID: `app.nightscout.tv`
 - Minimum Android version: Android 8.0 (API 26)
 - Target SDK: 35
-- Current release: 1.4.5
+- Latest release: [GitHub Releases](https://github.com/marcioamaro/nightscout-tv-android/releases/latest)
 
 ## License
 
