@@ -21,9 +21,9 @@ Real example of the floating glucose window displayed over another Android TV ap
 
 ![Real example of the Nightscout TV floating window over another Android TV app](tv-floating-window.png)
 
-Illustrated 1080p Android TV configuration screen layout:
+Real screen capture of the Nightscout TV v1.4.6 settings page on Android TV. Live glucose values are redacted:
 
-![Nightscout TV settings screen recreated for a 1080p Android TV](tv-configurations.svg)
+![Real Nightscout TV v1.4.6 settings screen capture with live glucose values redacted](tv-configurations-1.4.6.png)
 
 ## Download
 
