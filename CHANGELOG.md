@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.2
+
+### Bug fixes
+
+- Remove the inset from corner placement so the floating window sits flush against the screen edges, regardless of its size.
+
 ## v1.4.1
 
 ### Improvements

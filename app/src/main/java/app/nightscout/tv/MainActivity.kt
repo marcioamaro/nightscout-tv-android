@@ -1144,13 +1144,12 @@ class MainActivity : Activity() {
         val screenHeight = resources.displayMetrics.heightPixels
         val maxX = (screenWidth - layout.width).coerceAtLeast(0)
         val maxY = (screenHeight - layout.height).coerceAtLeast(0)
-        val margin = dp(12)
         layout.gravity = Gravity.TOP or Gravity.START
         when (position.coerceIn(0, 4)) {
-            0 -> { layout.x = margin.coerceAtMost(maxX); layout.y = margin.coerceAtMost(maxY) }
-            1 -> { layout.x = (maxX - margin).coerceAtLeast(0); layout.y = margin.coerceAtMost(maxY) }
-            2 -> { layout.x = margin.coerceAtMost(maxX); layout.y = (maxY - margin).coerceAtLeast(0) }
-            3 -> { layout.x = (maxX - margin).coerceAtLeast(0); layout.y = (maxY - margin).coerceAtLeast(0) }
+            0 -> { layout.x = 0; layout.y = 0 }
+            1 -> { layout.x = maxX; layout.y = 0 }
+            2 -> { layout.x = 0; layout.y = maxY }
+            3 -> { layout.x = maxX; layout.y = maxY }
             else -> {
                 layout.x = layout.x.coerceIn(0, maxX)
                 layout.y = layout.y.coerceIn(0, maxY)
