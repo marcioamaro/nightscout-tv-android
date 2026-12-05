@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private var refresh: Runnable? = null
     private var ageTick: Runnable? = null
     private var pendingOverlay = false
+    private var pendingOverlayMovesTaskToBack = true
 
     data class Reading(val sgv: Int, val timestamp: Long, val direction: String)
     private data class LatestRelease(val version: String, val apkUrl: String)
@@ -579,17 +580,14 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Failed to save settings", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            overlayView?.alpha = opacity.progress / 100f
-            val overlayUpdateFailed = runCatching {
-                val panel = overlayView ?: return@runCatching
-                val layout = overlayParams ?: return@runCatching
-                layout.width = dp((widthSeek.progress + MIN_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
-                layout.height = dp((heightSeek.progress + MIN_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
-                updateFloatingWindowPosition(layout, positionChoice.selectedItemPosition)
-                (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(panel, layout)
-                updateOverlayTextSize(layout.width, layout.height)
-                persistFloatingWindowGeometry(layout)
-            }.isFailure
+            removeFloatingWindow()
+            val overlayPermissionPending = !Settings.canDrawOverlays(this)
+            if (overlayPermissionPending) {
+                launchOverlaySettings(showAfter = true, moveActivityToBack = false)
+            } else {
+                showFloatingWindow(moveActivityToBack = false)
+            }
+            val overlayUpdateFailed = !overlayPermissionPending && overlayView == null
             if (overlayUpdateFailed) {
                 statusMessage?.apply {
                     text = "Settings were saved, but the floating window could not be updated. Close and reopen it."
@@ -605,9 +603,20 @@ class MainActivity : Activity() {
             scheduleRefresh()
             updateReadingUi()
             if (!overlayUpdateFailed) {
-                statusMessage?.apply { text = "Settings saved on this device."; setTextColor(Color.rgb(112, 230, 165)) }
+                statusMessage?.apply {
+                    text = when {
+                        overlayPermissionPending -> "Settings saved; allow display over other apps to open the floating window."
+                        else -> "Settings saved; one floating window is open."
+                    }
+                    setTextColor(if (overlayPermissionPending) Color.rgb(255, 190, 70) else Color.rgb(112, 230, 165))
+                }
             }
-            Toast.makeText(this, if (overlayUpdateFailed) "Settings saved; reopen the floating window" else "Settings saved", Toast.LENGTH_SHORT).show()
+            val saveMessage = when {
+                overlayUpdateFailed -> "Settings saved; could not reopen the floating window"
+                overlayPermissionPending -> "Allow overlay permission to open the floating window"
+                else -> "Settings saved; floating window opened"
+            }
+            Toast.makeText(this, saveMessage, Toast.LENGTH_SHORT).show()
         }
         actions.addView(save)
         val closeSettings = Button(this).apply {
@@ -837,8 +846,9 @@ class MainActivity : Activity() {
         showFloatingWindow()
     }
 
-    private fun launchOverlaySettings(showAfter: Boolean) {
+    private fun launchOverlaySettings(showAfter: Boolean, moveActivityToBack: Boolean = true) {
         pendingOverlay = showAfter
+        pendingOverlayMovesTaskToBack = moveActivityToBack
         val settingsIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
         runCatching { startActivity(settingsIntent) }.onFailure {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
@@ -851,7 +861,14 @@ class MainActivity : Activity() {
         checkForUpdates()
         if (pendingOverlay && Settings.canDrawOverlays(this)) {
             pendingOverlay = false
-            showFloatingWindow()
+            showFloatingWindow(moveActivityToBack = pendingOverlayMovesTaskToBack)
+            pendingOverlayMovesTaskToBack = true
+            if (overlayView != null) {
+                statusMessage?.apply {
+                    text = "Settings saved; one floating window is open."
+                    setTextColor(Color.rgb(112, 230, 165))
+                }
+            }
         }
     }
 
@@ -1038,7 +1055,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showFloatingWindow() {
+    private fun showFloatingWindow(moveActivityToBack: Boolean = true) {
         if (overlayView != null || overlayParams != null || !Settings.canDrawOverlays(this)) return
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1105,7 +1122,7 @@ class MainActivity : Activity() {
         try {
             (getSystemService(WINDOW_SERVICE) as WindowManager).addView(panel, layout)
             persistFloatingWindowGeometry(layout)
-            moveTaskToBack(true)
+            if (moveActivityToBack) moveTaskToBack(true)
         } catch (_: Exception) {
             overlayView = null; overlayParams = null
             Toast.makeText(this, "Could not open the floating window", Toast.LENGTH_LONG).show()
@@ -1181,7 +1198,7 @@ class MainActivity : Activity() {
     }
 
     private fun removeFloatingWindow() {
-        overlayView?.let { view -> runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(view) } }
+        overlayView?.let { view -> runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeViewImmediate(view) } }
         overlayView = null; overlayGlucose = null; overlayTrend = null; overlayDetail = null; overlayParams = null
     }
 

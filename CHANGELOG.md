@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.4
+
+### Bug fixes
+
+- Close any existing floating window and open exactly one window with the saved position and size whenever settings are saved.
+- Keep the configuration screen open while the floating window restarts; request overlay permission if it is not enabled.
+
 ## v1.4.3
 
 ### Bug fixes
