@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.0
+
+- Add floating-window placement options for all four screen corners.
+- Add a free-position mode that lets the window be dragged around the screen.
+- Keep corner placement anchored with a consistent margin when the window is resized.
+
 ## v1.2.0
 
 - Add preset themes and custom background and reading colors.

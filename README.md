@@ -4,7 +4,7 @@
   <p><strong>Live glucose readings on your Android TV.</strong></p>
   <p>
     <a href="https://github.com/marcioamaro/nightscout-tv-android/releases/latest"><img src="https://img.shields.io/github/v/release/marcioamaro/nightscout-tv-android?label=latest%20release" alt="Latest release" /></a>
-    <a href="https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.2.0.apk"><img src="https://img.shields.io/badge/Download-Android%20APK-3DDC84?logo=android&logoColor=white" alt="Download APK" /></a>
+    <a href="https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.3.0.apk"><img src="https://img.shields.io/badge/Download-Android%20APK-3DDC84?logo=android&logoColor=white" alt="Download APK" /></a>
     <img src="https://img.shields.io/badge/Platform-Android%20TV-4285F4?logo=androidtv&logoColor=white" alt="Android TV" />
   </p>
 </div>
@@ -27,12 +27,12 @@ Illustrated full configuration view (mockup), showing glucose thresholds, themes
 
 ## Download
 
-**[Download Nightscout TV v1.2.0 APK](https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.2.0.apk)** from GitHub Releases.
+**[Download Nightscout TV v1.3.0 APK](https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.3.0.apk)** from GitHub Releases.
 
 Install with ADB:
 
 ```bash
-adb install -r nightscout-tv-android-v1.2.0.apk
+adb install -r nightscout-tv-android-v1.3.0.apk
 adb shell am start -n app.nightscout.tv/.MainActivity
 ```
 
@@ -43,6 +43,7 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 - Full-screen glucose reading with trend arrow, delta, and reading age.
 - Compact floating glucose window that stays over other TV apps.
 - Adjustable window width, height, and opacity. Text scales with the window.
+- Place the floating window in any screen corner or drag it freely; corner placement stays anchored when resized.
 - Choose **mg/dL** or **mmol/L**.
 - Customize critical-low, low, high, and critical-high thresholds, with color preview.
 - Choose preset themes or customize background and reading colors.
@@ -60,7 +61,7 @@ The floating window uses Android's draw-over-other-apps permission. It is an ove
 1. Open **Configure access** and enter the base URL of your Nightscout site, such as `https://my-nightscout.example`.
 2. Enter an access token if your site requires one. The token is sent in request headers and is not added to the URL.
 3. Choose units, glucose thresholds, theme, refresh interval, stale-reading timeout, and floating-window contents and dimensions.
-4. Select **Save changes**, then **Open floating window**. Allow the overlay permission when Android asks.
+4. Choose a floating-window position, select **Save changes**, then **Open floating window**. Allow the overlay permission when Android asks.
 
 Use the site base URL only; do not add `/api/v1/entries.json`. The app requests `/api/v1/entries.json?count=2` itself.
 
@@ -86,7 +87,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - Application ID: `app.nightscout.tv`
 - Minimum Android version: Android 8.0 (API 26)
 - Target SDK: 35
-- Current release: 1.2.0
+- Current release: 1.3.0
 
 ## License
 

@@ -408,6 +408,12 @@ class MainActivity : Activity() {
             windowHeightDp = value
             updateFloatingWindowSize(windowWidthDp, windowHeightDp)
         }
+        val positionChoice = choiceRow(
+            "Window position",
+            listOf("Top left", "Top right", "Bottom left", "Bottom right", "Free (drag)"),
+            "overlay_position",
+            3
+        )
         opacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
                 overlayView?.alpha = value.coerceIn(0, 100) / 100f
@@ -466,6 +472,7 @@ class MainActivity : Activity() {
                 .putBoolean("overlay_show_age", showAge.isChecked)
                 .putInt("overlay_width_dp", widthSeek.progress + MIN_WINDOW_SIZE_DP)
                 .putInt("overlay_height_dp", heightSeek.progress + MIN_WINDOW_SIZE_DP)
+                .putInt("overlay_position", positionChoice.selectedItemPosition)
                 .putLong("saved_at", System.currentTimeMillis())
             limitsMg.forEachIndexed { i, value -> editor.putFloat(thresholdKey(i), value) }
             if (!editor.commit()) {
@@ -474,6 +481,11 @@ class MainActivity : Activity() {
                 return@setOnClickListener
             }
             overlayView?.alpha = opacity.progress / 100f
+            overlayParams?.let {
+                updateFloatingWindowPosition(it, positionChoice.selectedItemPosition)
+                runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(overlayView, it) }
+                persistFloatingWindowGeometry(it)
+            }
             page.setBackgroundColor(backgroundColor())
             (overlayView?.background as? GradientDrawable)?.setColor(backgroundColor())
             updateReadingUi()
@@ -773,6 +785,7 @@ class MainActivity : Activity() {
         val screenHeight = resources.displayMetrics.heightPixels
         val savedX = prefs.getInt("overlay_x_dp", 24)
         val savedY = prefs.getInt("overlay_y_dp", -1)
+        val position = prefs.getInt("overlay_position", 3).coerceIn(0, 4)
         val layout = WindowManager.LayoutParams(
             widthPx, heightPx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -780,11 +793,13 @@ class MainActivity : Activity() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = dp(savedX).coerceIn(0, (screenWidth - widthPx).coerceAtLeast(0))
-            val initialY = if (savedY >= 0) dp(savedY) else screenHeight - dp(defaultHeight + 12)
-            y = initialY.coerceIn(0, (screenHeight - heightPx).coerceAtLeast(0))
+            gravity = Gravity.TOP or Gravity.START
+            // Older versions stored X as a distance from the right edge.
+            x = (screenWidth - widthPx - dp(savedX)).coerceIn(0, (screenWidth - widthPx).coerceAtLeast(0))
+            y = (if (savedY >= 0) dp(savedY) else screenHeight - heightPx - dp(12))
+                .coerceIn(0, (screenHeight - heightPx).coerceAtLeast(0))
         }
+        updateFloatingWindowPosition(layout, position)
         overlayParams = layout
         overlayView = panel
         panel.alpha = prefs.getInt("opacity", 100) / 100f
@@ -803,10 +818,11 @@ class MainActivity : Activity() {
     private fun installWindowDrag(panel: View, layout: WindowManager.LayoutParams) {
         var startX = 0f; var startY = 0f; var originX = 0; var originY = 0
         panel.setOnTouchListener { _, event ->
+            if (prefs.getInt("overlay_position", 3) != 4) return@setOnTouchListener false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> { startX = event.rawX; startY = event.rawY; originX = layout.x; originY = layout.y; true }
                 MotionEvent.ACTION_MOVE -> {
-                    layout.x = (originX - (event.rawX - startX)).toInt()
+                    layout.x = (originX + (event.rawX - startX)).toInt()
                         .coerceIn(0, (resources.displayMetrics.widthPixels - layout.width).coerceAtLeast(0))
                     layout.y = (originY + (event.rawY - startY)).toInt()
                         .coerceIn(0, (resources.displayMetrics.heightPixels - layout.height).coerceAtLeast(0))
@@ -833,11 +849,29 @@ class MainActivity : Activity() {
         val params = overlayParams ?: return
         params.width = dp(widthDp.coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
         params.height = dp(heightDp.coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
-        params.x = params.x.coerceIn(0, (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0))
-        params.y = params.y.coerceIn(0, (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0))
+        updateFloatingWindowPosition(params, prefs.getInt("overlay_position", 3))
         runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(overlayView, params) }
         updateOverlayTextSize(params.width, params.height)
         persistFloatingWindowGeometry(params)
+    }
+
+    private fun updateFloatingWindowPosition(layout: WindowManager.LayoutParams, position: Int) {
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val maxX = (screenWidth - layout.width).coerceAtLeast(0)
+        val maxY = (screenHeight - layout.height).coerceAtLeast(0)
+        val margin = dp(12)
+        layout.gravity = Gravity.TOP or Gravity.START
+        when (position.coerceIn(0, 4)) {
+            0 -> { layout.x = margin.coerceAtMost(maxX); layout.y = margin.coerceAtMost(maxY) }
+            1 -> { layout.x = (maxX - margin).coerceAtLeast(0); layout.y = margin.coerceAtMost(maxY) }
+            2 -> { layout.x = margin.coerceAtMost(maxX); layout.y = (maxY - margin).coerceAtLeast(0) }
+            3 -> { layout.x = (maxX - margin).coerceAtLeast(0); layout.y = (maxY - margin).coerceAtLeast(0) }
+            else -> {
+                layout.x = layout.x.coerceIn(0, maxX)
+                layout.y = layout.y.coerceIn(0, maxY)
+            }
+        }
     }
 
     private fun persistFloatingWindowGeometry(layout: WindowManager.LayoutParams) {
@@ -845,7 +879,7 @@ class MainActivity : Activity() {
         prefs.edit()
             .putInt("overlay_width_dp", (layout.width / density).roundToInt().coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
             .putInt("overlay_height_dp", (layout.height / density).roundToInt().coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
-            .putInt("overlay_x_dp", (layout.x / density).roundToInt().coerceAtLeast(0))
+            .putInt("overlay_x_dp", ((resources.displayMetrics.widthPixels - layout.width - layout.x) / density).roundToInt().coerceAtLeast(0))
             .putInt("overlay_y_dp", (layout.y / density).roundToInt().coerceAtLeast(0))
             .apply()
     }
