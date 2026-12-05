@@ -179,7 +179,7 @@ class MainActivity : Activity() {
 
     private fun addSettings(page: LinearLayout, readingSummary: View) {
         val versionCard = settingsCard()
-        versionCard.addView(sectionLabel("APP VERSION"), params(width = -1, bottom = 8))
+        versionCard.addView(sectionLabel("05 · APP VERSION"), params(width = -1, bottom = 8))
         versionInfoText = TextView(this).apply {
             text = "Installed version: ${installedVersion()}\nChecking GitHub for the latest version..."
             textSize = 14f
@@ -255,7 +255,8 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, -2, 1f)
         )
         versionCard.addView(qrRow, params(width = -1, top = 4))
-        page.addView(versionCard, params(width = -1, bottom = 12))
+        // Version card is built here so the update-check views exist, but it is
+        // added at the bottom of the settings screen, at the end of addSettings().
 
         val floating = Button(this).apply {
             text = if (overlayView == null) "Open floating window" else "Close floating window"
@@ -283,14 +284,14 @@ class MainActivity : Activity() {
         columns.addView(settingsColumn, LinearLayout.LayoutParams(0, -2, .68f).apply { leftMargin = dp(8) })
         page.addView(columns, LinearLayout.LayoutParams(-1, -2))
         val readingCard = settingsCard().apply {
-            addView(sectionLabel("READING PREVIEW"), params(width = -1, bottom = 12))
+            addView(sectionLabel("01 · READING PREVIEW"), params(width = -1, bottom = 12))
             addView(readingSummary, LinearLayout.LayoutParams(-1, -2))
             addView(floating, params(width = -1, top = 10))
         }
         connectionColumn.addView(readingCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
         val connectionCard = settingsCard()
-        connectionCard.addView(sectionLabel("NIGHTSCOUT CONNECTION"), params(width = -1, bottom = 12))
+        connectionCard.addView(sectionLabel("02 · NIGHTSCOUT CONNECTION"), params(width = -1, bottom = 12))
         val accessFields = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -364,7 +365,7 @@ class MainActivity : Activity() {
         connectionColumn.addView(connectionCard, LinearLayout.LayoutParams(-1, -2))
 
         val controls = settingsCard()
-        controls.addView(sectionLabel("UNITS AND GLUCOSE RANGES"), params(width = -1, bottom = 8))
+        controls.addView(sectionLabel("03 · UNITS AND GLUCOSE RANGES"), params(width = -1, bottom = 8))
         val unitRow = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         unitRow.addView(settingLabel("Units"), LinearLayout.LayoutParams(dp(130), dp(56)))
         val unit = Spinner(this).apply {
@@ -420,7 +421,7 @@ class MainActivity : Activity() {
         opacityControls.addView(preview, LinearLayout.LayoutParams(dp(76), dp(44)))
         controls.addView(opacityControls)
 
-        controls.addView(settingLabel("Appearance and refresh"), params(top = 8, bottom = 4))
+        controls.addView(sectionLabel("04 · APPEARANCE AND FLOATING WINDOW"), params(top = 8, bottom = 4))
         val backgroundColors = listOf("Black", "Dark blue", "Dark gray")
         val textColors = listOf("By glucose range", "White", "Cyan", "Green", "Yellow", "Orange", "Red")
         val themeNames = listOf("Custom", "Night", "High contrast", "Midnight blue", "Soft gray")
@@ -631,6 +632,9 @@ class MainActivity : Activity() {
             textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.rgb(150, 162, 178))
         }
         settingsColumn.addView(statusMessage, params(top = 4))
+
+        // 05 · App version and about, at the bottom of the settings screen.
+        page.addView(versionCard, params(width = -1, top = 12))
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()

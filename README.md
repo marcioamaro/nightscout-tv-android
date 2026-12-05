@@ -21,7 +21,7 @@ Real example of the floating glucose window displayed over another Android TV ap
 
 ![Real example of the Nightscout TV floating window over another Android TV app](tv-floating-window.png)
 
-Recreated 1080p Android TV configuration screen, matching the app's current layout and showing the update status, author, and repository and donation QR codes:
+Illustrated 1080p Android TV configuration screen layout:
 
 ![Nightscout TV settings screen recreated for a 1080p Android TV](tv-configurations.svg)
 
@@ -47,6 +47,9 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 - Adjustable window width, height, and opacity. Text scales with the window.
 - Place the floating window flush against any screen corner or drag it freely; corner placement stays anchored when resized.
 - Saving settings opens a single floating window with the saved size and position.
+- Organize configuration options into five numbered sections for navigation with an Android TV remote.
+- Place app version and update controls, author details, and repository and donation QR codes in the final settings section.
+- Show a dedicated banner for Nightscout TV on the Android TV home screen.
 - OTA updates: check GitHub for new releases from the settings screen, download the APK, and install it with Android's package installer.
 - Scan QR codes in settings to open the project repository or donation page.
 - Choose **mg/dL** or **mmol/L**.
@@ -89,9 +92,9 @@ adb devices
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### Creating a GitHub release
+### Publishing an OTA release
 
-Set `versionName` in `app/build.gradle.kts`, then push a matching version tag such as `vX.Y.Z`. The GitHub Actions release workflow checks that the tag matches the app version, builds the APK, and publishes it as `nightscout-tv-android-vX.Y.Z.apk`.
+Set `versionName` and increment `versionCode` in `app/build.gradle.kts`, then push a matching tag such as `vX.Y.Z`. CI verifies that the tag matches the app version and builds a version-named artifact. Its debug signing key is generated on the runner, so do not use that artifact for OTA updates. Build the release APK with the same keystore used by installed versions, name it `nightscout-tv-android-vX.Y.Z.apk`, and attach it to the GitHub release for that tag. Keep the keystore out of the repository and GitHub releases.
 
 ## Project details
 

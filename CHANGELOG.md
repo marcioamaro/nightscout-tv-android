@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.6
+
+### Improvements
+
+- Restructure the settings screen into five numbered sections to clarify configuration hierarchy and improve navigation with an Android TV remote.
+- Relocate version and update controls, author details, and repository and donation QR codes to the final settings section.
+- Add a 320 × 180 Android TV home-screen banner and reference it from the application and launcher activity metadata; retain the existing round launcher icon.
+
 ## v1.4.5
 
 ### Bug fixes
