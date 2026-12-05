@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.5
+
+### Bug fixes
+
+- Standardize release APK filenames to include the same version as the app and release tag.
+
 ## v1.4.4
 
 ### Bug fixes

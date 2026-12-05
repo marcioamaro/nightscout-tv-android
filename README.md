@@ -4,7 +4,7 @@
   <p><strong>Live glucose readings on your Android TV.</strong></p>
   <p>
     <a href="https://github.com/marcioamaro/nightscout-tv-android/releases/latest"><img src="https://img.shields.io/github/v/release/marcioamaro/nightscout-tv-android?label=latest%20release" alt="Latest release" /></a>
-    <a href="https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.4.4.apk"><img src="https://img.shields.io/badge/Download-Android%20APK-3DDC84?logo=android&logoColor=white" alt="Download APK" /></a>
+    <a href="https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.4.5.apk"><img src="https://img.shields.io/badge/Download-Android%20APK-3DDC84?logo=android&logoColor=white" alt="Download APK" /></a>
     <img src="https://img.shields.io/badge/Platform-Android%20TV-4285F4?logo=androidtv&logoColor=white" alt="Android TV" />
   </p>
 </div>
@@ -21,18 +21,18 @@ Real example of the floating glucose window displayed over another Android TV ap
 
 ![Real example of the Nightscout TV floating window over another Android TV app](tv-floating-window.png)
 
-Illustrated full configuration view (mockup), showing glucose thresholds, themes, refresh and stale-reading timing, and floating-window options:
+Recreated 1080p Android TV configuration screen, matching the app's current layout and showing the update status, author, and repository and donation QR codes:
 
-![Illustrated Nightscout TV configuration screen mockup](tv-configurations.svg)
+![Nightscout TV settings screen recreated for a 1080p Android TV](tv-configurations.svg)
 
 ## Download
 
-**[Download Nightscout TV v1.4.4 APK](https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.4.4.apk)** from GitHub Releases.
+**[Download Nightscout TV v1.4.5 APK](https://github.com/marcioamaro/nightscout-tv-android/releases/latest/download/nightscout-tv-android-v1.4.5.apk)** from GitHub Releases.
 
 Install with ADB:
 
 ```bash
-adb install -r nightscout-tv-android-v1.4.4.apk
+adb install -r nightscout-tv-android-v1.4.5.apk
 adb shell am start -n app.nightscout.tv/.MainActivity
 ```
 
@@ -45,7 +45,7 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 - Adjustable window width, height, and opacity. Text scales with the window.
 - Place the floating window flush against any screen corner or drag it freely; corner placement stays anchored when resized.
 - Saving settings opens a single floating window with the saved size and position.
-- Check for new releases from the settings screen and download updates using Android's package installer.
+- OTA updates: check GitHub for new releases from the settings screen, download the APK, and install it with Android's package installer.
 - Scan QR codes in settings to open the project repository or donation page.
 - Choose **mg/dL** or **mmol/L**.
 - Customize critical-low, low, high, and critical-high thresholds, with color preview.
@@ -87,6 +87,10 @@ adb devices
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+### Creating a GitHub release
+
+Set `versionName` in `app/build.gradle.kts`, then push a matching version tag such as `v1.4.5`. The GitHub Actions release workflow checks that the tag matches the app version, builds the APK, and publishes it as `nightscout-tv-android-v1.4.5.apk`.
+
 ## Project details
 
 - Author: Marcio Amaro
@@ -95,7 +99,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - Application ID: `app.nightscout.tv`
 - Minimum Android version: Android 8.0 (API 26)
 - Target SDK: 35
-- Current release: 1.4.4
+- Current release: 1.4.5
 
 ## License
 
