@@ -199,20 +199,61 @@ class MainActivity : Activity() {
             textSize = 14f
             setTextColor(Color.rgb(210, 222, 235))
         }, params(width = -1, bottom = 4))
-        val projectButton = Button(this).apply {
-            text = "Nightscout TV on GitHub"
-            isAllCaps = false
-            applyButtonStyle(Color.rgb(38, 53, 72))
-            setOnClickListener { openExternalLink("https://github.com/marcioamaro/nightscout-tv-android") }
+        val qrRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
         }
-        versionCard.addView(projectButton, params(width = -1, top = 4))
-        val supportButton = Button(this).apply {
-            text = "Gostou? Apoie o projeto para melhorias"
-            isAllCaps = false
-            applyButtonStyle(Color.rgb(20, 119, 210))
-            setOnClickListener { openExternalLink("https://buymeacoffee.com/marcioamaro") }
+        fun qrPanel(title: String, imageResource: Int, description: String, url: String): LinearLayout {
+            val panel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+            }
+            panel.addView(TextView(this).apply {
+                text = title
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(115, 185, 255))
+                setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            }, params(width = -1, bottom = 6))
+            val qrImage = ImageView(this).apply {
+                setImageResource(imageResource)
+                contentDescription = description
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(4).toFloat() }
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                isFocusable = true
+                applyFocusOutline()
+                setOnClickListener { openExternalLink(url) }
+            }
+            panel.addView(qrImage, LinearLayout.LayoutParams(dp(164), dp(164)))
+            panel.addView(TextView(this).apply {
+                text = description
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(210, 222, 235))
+            }, params(width = -1, top = 6))
+            return panel
         }
-        versionCard.addView(supportButton, params(width = -1, top = 4))
+        qrRow.addView(
+            qrPanel(
+                "PROJECT REPOSITORY",
+                R.drawable.nightscout_repository_qr,
+                "github.com/marcioamaro/nightscout-tv-android",
+                "https://github.com/marcioamaro/nightscout-tv-android"
+            ),
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        qrRow.addView(
+            qrPanel(
+                "MAKE A DONATION",
+                R.drawable.nightscout_donation_qr,
+                "Enjoying Nightscout TV? Support future improvements.\nbuymeacoffee.com/marcioamaro",
+                "https://buymeacoffee.com/marcioamaro"
+            ),
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        versionCard.addView(qrRow, params(width = -1, top = 4))
         page.addView(versionCard, params(width = -1, bottom = 12))
 
         val floating = Button(this).apply {

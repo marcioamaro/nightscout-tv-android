@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.4.1
+
+### Improvements
+
+- Add scannable QR codes for the project repository and donation page.
+- Show the full `buymeacoffee.com/marcioamaro` address and an English donation message.
+
+### Bug fixes
+
+- Keep the complete donation address visible as a fallback when a QR code cannot be scanned.
+
 ## v1.4.0
 
 - Check GitHub for the latest release when the configuration screen opens.
