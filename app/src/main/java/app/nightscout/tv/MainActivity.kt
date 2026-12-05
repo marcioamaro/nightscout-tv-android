@@ -2,12 +2,17 @@ package app.nightscout.tv
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
 import android.content.Intent
 import android.content.Context
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -39,6 +44,11 @@ class MainActivity : Activity() {
     private var overlayTrend: TextView? = null
     private var overlayDetail: TextView? = null
     private var statusMessage: TextView? = null
+    private var versionInfoText: TextView? = null
+    private var updateDownloadButton: Button? = null
+    private var latestRelease: LatestRelease? = null
+    private var updateCheckInProgress = false
+    private var downloadReceiverRegistered = false
     private var overlayParams: WindowManager.LayoutParams? = null
     private var latest: Reading? = null
     private var prior: Reading? = null
@@ -47,11 +57,21 @@ class MainActivity : Activity() {
     private var pendingOverlay = false
 
     data class Reading(val sgv: Int, val timestamp: Long, val direction: String)
+    private data class LatestRelease(val version: String, val apkUrl: String)
+
+    private val downloadCompleteReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val expectedId = prefs.getLong("update_download_id", -1L)
+            val completedId = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+            if (expectedId >= 0L && completedId == expectedId) openDownloadedUpdate(expectedId)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         render()
+        registerDownloadReceiver()
         refreshData()
         scheduleAgeTick()
         promptOverlayPermissionOnFirstLaunch()
@@ -157,6 +177,44 @@ class MainActivity : Activity() {
     }
 
     private fun addSettings(page: LinearLayout, readingSummary: View) {
+        val versionCard = settingsCard()
+        versionCard.addView(sectionLabel("APP VERSION"), params(width = -1, bottom = 8))
+        versionInfoText = TextView(this).apply {
+            text = "Installed version: ${installedVersion()}\nChecking GitHub for the latest version..."
+            textSize = 14f
+            setTextColor(Color.rgb(210, 222, 235))
+        }
+        versionCard.addView(versionInfoText, params(width = -1, bottom = 4))
+        updateDownloadButton = Button(this).apply {
+            text = "Download and install"
+            isAllCaps = false
+            visibility = View.GONE
+            applyButtonStyle(Color.rgb(20, 119, 210))
+            setOnClickListener { latestRelease?.let(::downloadAndInstallUpdate) }
+        }
+        versionCard.addView(updateDownloadButton, params(width = -1, top = 4))
+        versionCard.addView(sectionLabel("ABOUT THIS APP"), params(width = -1, top = 12, bottom = 4))
+        versionCard.addView(TextView(this).apply {
+            text = "Author: Marcio Amaro"
+            textSize = 14f
+            setTextColor(Color.rgb(210, 222, 235))
+        }, params(width = -1, bottom = 4))
+        val projectButton = Button(this).apply {
+            text = "Nightscout TV on GitHub"
+            isAllCaps = false
+            applyButtonStyle(Color.rgb(38, 53, 72))
+            setOnClickListener { openExternalLink("https://github.com/marcioamaro/nightscout-tv-android") }
+        }
+        versionCard.addView(projectButton, params(width = -1, top = 4))
+        val supportButton = Button(this).apply {
+            text = "Gostou? Apoie o projeto para melhorias"
+            isAllCaps = false
+            applyButtonStyle(Color.rgb(20, 119, 210))
+            setOnClickListener { openExternalLink("https://buymeacoffee.com/marcioamaro") }
+        }
+        versionCard.addView(supportButton, params(width = -1, top = 4))
+        page.addView(versionCard, params(width = -1, bottom = 12))
+
         val floating = Button(this).apply {
             text = if (overlayView == null) "Open floating window" else "Close floating window"
             isAllCaps = false
@@ -735,9 +793,194 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumePendingUpdateDownload()
+        checkForUpdates()
         if (pendingOverlay && Settings.canDrawOverlays(this)) {
             pendingOverlay = false
             showFloatingWindow()
+        }
+    }
+
+    private fun installedVersion(): String =
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "unknown"
+
+    private fun openExternalLink(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { Toast.makeText(this, "Could not open the link", Toast.LENGTH_LONG).show() }
+    }
+
+    private fun checkForUpdates() {
+        if (updateCheckInProgress || isFinishing || isDestroyed) return
+        updateCheckInProgress = true
+        val currentVersion = installedVersion()
+        versionInfoText?.apply {
+            text = "Installed version: $currentVersion\nChecking GitHub for the latest version..."
+            setTextColor(Color.rgb(210, 222, 235))
+        }
+        io.execute {
+            try {
+                val connection = (URL("https://api.github.com/repos/marcioamaro/nightscout-tv-android/releases/latest")
+                    .openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    requestMethod = "GET"
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "Nightscout-TV-Android")
+                }
+                val releaseJson = try {
+                    val code = connection.responseCode
+                    if (code !in 200..299) throw java.io.IOException("GitHub returned HTTP $code")
+                    connection.inputStream.bufferedReader().use { it.readText() }
+                } finally {
+                    connection.disconnect()
+                }
+                val json = org.json.JSONObject(releaseJson)
+                val latestVersion = json.optString("tag_name").removePrefix("v")
+                val assets = json.optJSONArray("assets")
+                val apkUrl = assets?.let { list ->
+                    (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+                        .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
+                        ?.optString("browser_download_url")
+                }.orEmpty()
+                if (latestVersion.isBlank()) throw java.io.IOException("GitHub release has no version tag")
+                runOnUiThread {
+                    updateCheckInProgress = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    latestRelease = if (apkUrl.isNotBlank()) LatestRelease(latestVersion, apkUrl) else null
+                    val isNewer = compareVersions(latestVersion, currentVersion) > 0
+                    versionInfoText?.apply {
+                        text = buildString {
+                            append("Installed version: $currentVersion\nLatest version: $latestVersion\n")
+                            append(when {
+                                isNewer && apkUrl.isBlank() -> "Update found, but its APK is not attached to the release."
+                                isNewer -> "A new version is available."
+                                else -> "You are up to date."
+                            })
+                        }
+                        setTextColor(if (isNewer) Color.rgb(255, 210, 120) else Color.rgb(185, 242, 210))
+                    }
+                    updateDownloadButton?.visibility = if (isNewer && apkUrl.isNotBlank()) View.VISIBLE else View.GONE
+                    updateDownloadButton?.isEnabled = true
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    updateCheckInProgress = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    latestRelease = null
+                    versionInfoText?.apply {
+                        text = "Installed version: $currentVersion\nCould not check for updates. Check your internet connection."
+                        setTextColor(Color.rgb(255, 190, 70))
+                    }
+                    updateDownloadButton?.visibility = View.GONE
+                }
+            }
+        }
+    }
+
+    private fun compareVersions(first: String, second: String): Int {
+        val firstParts = Regex("\\d+").findAll(first).mapNotNull { it.value.toIntOrNull() }.toList()
+        val secondParts = Regex("\\d+").findAll(second).mapNotNull { it.value.toIntOrNull() }.toList()
+        for (index in 0 until maxOf(firstParts.size, secondParts.size)) {
+            val comparison = (firstParts.getOrNull(index) ?: 0).compareTo(secondParts.getOrNull(index) ?: 0)
+            if (comparison != 0) return comparison
+        }
+        return 0
+    }
+
+    private fun registerDownloadReceiver() {
+        if (downloadReceiverRegistered) return
+        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(downloadCompleteReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(downloadCompleteReceiver, filter)
+        }
+        downloadReceiverRegistered = true
+    }
+
+    private fun downloadAndInstallUpdate(release: LatestRelease) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            versionInfoText?.apply {
+                text = "Allow installs from Nightscout TV in Android settings, then return here and choose Download and install."
+                setTextColor(Color.rgb(255, 210, 120))
+            }
+            val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            runCatching { startActivity(settingsIntent) }.onFailure {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
+            return
+        }
+        try {
+            val filename = "nightscout-tv-android-v${release.version}.apk"
+            val request = DownloadManager.Request(Uri.parse(release.apkUrl))
+                .setTitle("Nightscout TV ${release.version}")
+                .setDescription("Downloading app update")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, filename)
+            val downloadId = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+            prefs.edit().putLong("update_download_id", downloadId).apply()
+            versionInfoText?.apply {
+                text = "Downloading version ${release.version}... The Android installer will open when the download finishes."
+                setTextColor(Color.rgb(210, 222, 235))
+            }
+            updateDownloadButton?.isEnabled = false
+        } catch (_: Exception) {
+            versionInfoText?.apply {
+                text = "Could not start the update download. Check your internet connection and try again."
+                setTextColor(Color.rgb(255, 190, 70))
+            }
+        }
+    }
+
+    private fun openDownloadedUpdate(downloadId: Long) {
+        val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+        val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId))
+        val successful = cursor.use {
+            it != null && it.moveToFirst() && it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
+        }
+        prefs.edit().remove("update_download_id").apply()
+        if (!successful) {
+            versionInfoText?.apply {
+                text = "The update download failed. Check your internet connection and try again."
+                setTextColor(Color.rgb(255, 190, 70))
+            }
+            updateDownloadButton?.isEnabled = true
+            return
+        }
+        val apkUri = manager.getUriForDownloadedFile(downloadId)
+        if (apkUri == null) {
+            versionInfoText?.apply {
+                text = "The APK downloaded, but Android could not open the installer."
+                setTextColor(Color.rgb(255, 190, 70))
+            }
+            updateDownloadButton?.isEnabled = true
+            return
+        }
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { startActivity(installIntent) }.onFailure {
+            versionInfoText?.apply {
+                text = "Android could not start the package installer. Open the downloaded APK from Downloads."
+                setTextColor(Color.rgb(255, 190, 70))
+            }
+            updateDownloadButton?.isEnabled = true
+        }
+    }
+
+    private fun resumePendingUpdateDownload() {
+        val downloadId = prefs.getLong("update_download_id", -1L)
+        if (downloadId < 0L) return
+        val cursor = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager)
+            .query(DownloadManager.Query().setFilterById(downloadId))
+        val status = cursor.use {
+            if (it != null && it.moveToFirst()) it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) else -1
+        }
+        if (status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED) {
+            openDownloadedUpdate(downloadId)
         }
     }
 
@@ -1120,6 +1363,10 @@ class MainActivity : Activity() {
         refresh = null
         ageTick?.let { root?.removeCallbacks(it) }
         ageTick = null
+        if (downloadReceiverRegistered) {
+            runCatching { unregisterReceiver(downloadCompleteReceiver) }
+            downloadReceiverRegistered = false
+        }
         removeFloatingWindow()
         super.onDestroy()
         io.shutdownNow()

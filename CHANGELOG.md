@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.0
+
+- Check GitHub for the latest release when the configuration screen opens.
+- Show the installed version and the latest available version.
+- Download and install APK updates from the configuration screen.
+- Use Android's package installer, which asks the user to allow installs from Nightscout TV and confirm installation.
+- Add the author's name, project repository, and Buy Me a Coffee support link to settings.
+
 ## v1.3.0
 
 - Add floating-window placement options for all four screen corners.
