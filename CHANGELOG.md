@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.3
+
+### Bug fixes
+
+- Apply the selected window size and corner position to an open floating window when settings are saved.
+- Show an error if Android cannot update the open floating window.
+
 ## v1.4.2
 
 ### Bug fixes

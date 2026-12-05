@@ -580,10 +580,21 @@ class MainActivity : Activity() {
                 return@setOnClickListener
             }
             overlayView?.alpha = opacity.progress / 100f
-            overlayParams?.let {
-                updateFloatingWindowPosition(it, positionChoice.selectedItemPosition)
-                runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(overlayView, it) }
-                persistFloatingWindowGeometry(it)
+            val overlayUpdateFailed = runCatching {
+                val panel = overlayView ?: return@runCatching
+                val layout = overlayParams ?: return@runCatching
+                layout.width = dp((widthSeek.progress + MIN_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
+                layout.height = dp((heightSeek.progress + MIN_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
+                updateFloatingWindowPosition(layout, positionChoice.selectedItemPosition)
+                (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(panel, layout)
+                updateOverlayTextSize(layout.width, layout.height)
+                persistFloatingWindowGeometry(layout)
+            }.isFailure
+            if (overlayUpdateFailed) {
+                statusMessage?.apply {
+                    text = "Settings were saved, but the floating window could not be updated. Close and reopen it."
+                    setTextColor(Color.rgb(255, 190, 70))
+                }
             }
             page.setBackgroundColor(backgroundColor())
             (overlayView?.background as? GradientDrawable)?.setColor(backgroundColor())
@@ -593,8 +604,10 @@ class MainActivity : Activity() {
             refreshData()
             scheduleRefresh()
             updateReadingUi()
-            statusMessage?.apply { text = "Settings saved on this device."; setTextColor(Color.rgb(112, 230, 165)) }
-            Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show()
+            if (!overlayUpdateFailed) {
+                statusMessage?.apply { text = "Settings saved on this device."; setTextColor(Color.rgb(112, 230, 165)) }
+            }
+            Toast.makeText(this, if (overlayUpdateFailed) "Settings saved; reopen the floating window" else "Settings saved", Toast.LENGTH_SHORT).show()
         }
         actions.addView(save)
         val closeSettings = Button(this).apply {
