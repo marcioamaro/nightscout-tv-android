@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.7
+
+### Improvements
+
+- Refresh the Android TV launcher banner with the updated Nightscout TV artwork while retaining the round smartphone launcher icon.
+
 ## v1.4.6
 
 ### Improvements
