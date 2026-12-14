@@ -500,8 +500,8 @@ class MainActivity : Activity() {
         val showUnit = contentToggle("Unit", "overlay_show_unit")
         val showDelta = contentToggle("Glucose change (delta)", "overlay_show_delta")
         val showAge = contentToggle("Reading age", "overlay_show_age")
-        var windowWidthDp = prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP)
-        var windowHeightDp = prefs.getInt("overlay_height_dp", DEFAULT_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP)
+        var windowWidthDp = snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP))
+        var windowHeightDp = snapWindowSizeDp(prefs.getInt("overlay_height_dp", DEFAULT_WINDOW_SIZE_DP))
         controls.addView(settingLabel("Window size"), params(top = 6, bottom = 2))
         val widthSeek = dimensionSliderRow(controls, "Width", windowWidthDp, "overlay_width_dp") { value ->
             windowWidthDp = value
@@ -543,6 +543,12 @@ class MainActivity : Activity() {
             listOf("Top left", "Top right", "Bottom left", "Bottom right", "Free (drag)"),
             "overlay_position",
             3
+        )
+        val windowStyleChoice = choiceRow(
+            "Window style",
+            listOf("Standard", "No border (keep background)", "Text only (no background)"),
+            "overlay_style",
+            0
         )
         opacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
@@ -600,9 +606,10 @@ class MainActivity : Activity() {
                 .putBoolean("overlay_show_unit", showUnit.isChecked)
                 .putBoolean("overlay_show_delta", showDelta.isChecked)
                 .putBoolean("overlay_show_age", showAge.isChecked)
-                .putInt("overlay_width_dp", widthSeek.progress + MIN_WINDOW_SIZE_DP)
-                .putInt("overlay_height_dp", heightSeek.progress + MIN_WINDOW_SIZE_DP)
+                .putInt("overlay_width_dp", widthSeek.progress * WINDOW_SIZE_STEP_DP + MIN_WINDOW_SIZE_DP)
+                .putInt("overlay_height_dp", heightSeek.progress * WINDOW_SIZE_STEP_DP + MIN_WINDOW_SIZE_DP)
                 .putInt("overlay_position", positionChoice.selectedItemPosition)
+                .putInt("overlay_style", windowStyleChoice.selectedItemPosition)
                 .putLong("saved_at", System.currentTimeMillis())
             limitsMg.forEachIndexed { i, value -> editor.putFloat(thresholdKey(i), value) }
             if (!editor.commit()) {
@@ -625,7 +632,7 @@ class MainActivity : Activity() {
                 }
             }
             page.setBackgroundColor(backgroundColor())
-            (overlayView?.background as? GradientDrawable)?.setColor(backgroundColor())
+            overlayView?.background = overlayPanelBackground(prefs.getInt("overlay_style", 0))
             updateReadingUi()
             accessFields.visibility = View.GONE
             configureAccess.visibility = View.VISIBLE
@@ -735,6 +742,7 @@ class MainActivity : Activity() {
         preferenceKey: String,
         onChanged: (Int) -> Unit
     ): SeekBar {
+        val snappedCurrentDp = snapWindowSizeDp(currentDp)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         row.addView(settingLabel(label), LinearLayout.LayoutParams(dp(92), dp(48)))
         val value = TextView(this).apply {
@@ -742,8 +750,8 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(115, 185, 255))
         }
         val seek = SeekBar(this).apply {
-            max = MAX_WINDOW_SIZE_DP - MIN_WINDOW_SIZE_DP
-            progress = currentDp.coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP) - MIN_WINDOW_SIZE_DP
+            max = (MAX_WINDOW_SIZE_DP - MIN_WINDOW_SIZE_DP) / WINDOW_SIZE_STEP_DP
+            progress = (snappedCurrentDp - MIN_WINDOW_SIZE_DP) / WINDOW_SIZE_STEP_DP
             applyFocusOutline()
         }
         row.addView(seek, LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -751,13 +759,16 @@ class MainActivity : Activity() {
         parent.addView(row)
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val size = progress + MIN_WINDOW_SIZE_DP
+                val size = progress * WINDOW_SIZE_STEP_DP + MIN_WINDOW_SIZE_DP
                 value.text = "$size dp"
                 onChanged(size)
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                prefs.edit().putInt(preferenceKey, (seekBar?.progress ?: 0) + MIN_WINDOW_SIZE_DP).apply()
+                prefs.edit().putInt(
+                    preferenceKey,
+                    (seekBar?.progress ?: 0) * WINDOW_SIZE_STEP_DP + MIN_WINDOW_SIZE_DP
+                ).apply()
             }
         })
         return seek
@@ -1094,10 +1105,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 0)
-            background = GradientDrawable().apply {
-                setColor(backgroundColor()); cornerRadius = dp(8).toFloat()
-                setStroke(dp(1), Color.rgb(65, 91, 124))
-            }
+            background = overlayPanelBackground(prefs.getInt("overlay_style", 0))
         }
         val readingRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         overlayTrend = TextView(this).apply {
@@ -1126,8 +1134,8 @@ class MainActivity : Activity() {
         panel.addView(readingRow, LinearLayout.LayoutParams(-1, -2))
         panel.addView(overlayDetail, LinearLayout.LayoutParams(-1, -2))
 
-        val defaultWidth = prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP)
-        val defaultHeight = prefs.getInt("overlay_height_dp", DEFAULT_WINDOW_SIZE_DP).coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP)
+        val defaultWidth = snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP))
+        val defaultHeight = snapWindowSizeDp(prefs.getInt("overlay_height_dp", DEFAULT_WINDOW_SIZE_DP))
         val widthPx = dp(defaultWidth)
         val heightPx = dp(defaultHeight)
         val screenWidth = resources.displayMetrics.widthPixels
@@ -1197,10 +1205,22 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun overlayPanelBackground(style: Int): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = dp(8).toFloat()
+        when (style.coerceIn(0, 2)) {
+            1 -> setColor(backgroundColor())
+            2 -> setColor(Color.TRANSPARENT)
+            else -> {
+                setColor(backgroundColor())
+                setStroke(dp(1), Color.rgb(65, 91, 124))
+            }
+        }
+    }
+
     private fun updateFloatingWindowSize(widthDp: Int, heightDp: Int) {
         val params = overlayParams ?: return
-        params.width = dp(widthDp.coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
-        params.height = dp(heightDp.coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
+        params.width = dp(snapWindowSizeDp(widthDp))
+        params.height = dp(snapWindowSizeDp(heightDp))
         updateFloatingWindowPosition(params, prefs.getInt("overlay_position", 3))
         runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(overlayView, params) }
         updateOverlayTextSize(params.width, params.height)
@@ -1228,8 +1248,8 @@ class MainActivity : Activity() {
     private fun persistFloatingWindowGeometry(layout: WindowManager.LayoutParams) {
         val density = resources.displayMetrics.density
         prefs.edit()
-            .putInt("overlay_width_dp", (layout.width / density).roundToInt().coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
-            .putInt("overlay_height_dp", (layout.height / density).roundToInt().coerceIn(MIN_WINDOW_SIZE_DP, MAX_WINDOW_SIZE_DP))
+            .putInt("overlay_width_dp", snapWindowSizeDp((layout.width / density).roundToInt()))
+            .putInt("overlay_height_dp", snapWindowSizeDp((layout.height / density).roundToInt()))
             .putInt("overlay_x_dp", ((resources.displayMetrics.widthPixels - layout.width - layout.x) / density).roundToInt().coerceAtLeast(0))
             .putInt("overlay_y_dp", (layout.y / density).roundToInt().coerceAtLeast(0))
             .apply()
@@ -1244,6 +1264,13 @@ class MainActivity : Activity() {
         private const val MIN_WINDOW_SIZE_DP = 10
         private const val DEFAULT_WINDOW_SIZE_DP = 50
         private const val MAX_WINDOW_SIZE_DP = 300
+        private const val WINDOW_SIZE_STEP_DP = 5
+    }
+
+    private fun snapWindowSizeDp(value: Int): Int {
+        val steps = ((value - MIN_WINDOW_SIZE_DP).toFloat() / WINDOW_SIZE_STEP_DP).roundToInt()
+            .coerceIn(0, (MAX_WINDOW_SIZE_DP - MIN_WINDOW_SIZE_DP) / WINDOW_SIZE_STEP_DP)
+        return MIN_WINDOW_SIZE_DP + steps * WINDOW_SIZE_STEP_DP
     }
 
     private fun refreshData() {

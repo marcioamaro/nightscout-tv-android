@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.10
+
+### Improvements
+
+- Adjust floating-window width and height in 5 dp increments.
+- Add standard, borderless, and text-only floating-window styles.
+
 ## v1.4.9
 
 ### Improvements
