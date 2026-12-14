@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.9
+
+### Improvements
+
+- Allow setting the floating window's glucose delta and reading age font size from 1 to 20 dp.
+- Reduce extra space around floating-window text and trim detail text when it exceeds the available space.
+
 ## v1.4.8
 
 ### Improvements

@@ -15,6 +15,8 @@ import android.os.Build
 import android.os.Environment
 import android.os.Bundle
 import android.provider.Settings
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -509,16 +511,16 @@ class MainActivity : Activity() {
             windowHeightDp = value
             updateFloatingWindowSize(windowWidthDp, windowHeightDp)
         }
-        val detailFontSize = (prefs.getInt("overlay_detail_font_sp", 10)).coerceIn(8, 20)
-        controls.addView(settingLabel("Delta and reading age font size"), params(top = 4, bottom = 0))
+        val detailFontSize = prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20)
+        controls.addView(settingLabel("Delta and reading age font size (dp)"), params(top = 4, bottom = 0))
         val detailFontRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val detailFontValue = TextView(this).apply {
-            text = "$detailFontSize sp"; textSize = 13f; gravity = Gravity.CENTER
+            text = "$detailFontSize dp"; textSize = 13f; gravity = Gravity.CENTER
             setTextColor(Color.rgb(115, 185, 255))
         }
         val detailFontSeek = SeekBar(this).apply {
-            max = 12
-            progress = detailFontSize - 8
+            max = 19
+            progress = detailFontSize - 1
             applyFocusOutline()
         }
         detailFontRow.addView(detailFontSeek, LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -526,8 +528,8 @@ class MainActivity : Activity() {
         controls.addView(detailFontRow)
         detailFontSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val size = progress + 8
-                detailFontValue.text = "$size sp"
+                val size = progress + 1
+                detailFontValue.text = "$size dp"
                 if (fromUser) {
                     prefs.edit().putInt("overlay_detail_font_sp", size).apply()
                     overlayParams?.let { updateOverlayTextSize(it.width, it.height) }
@@ -1100,13 +1102,14 @@ class MainActivity : Activity() {
         val readingRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         overlayTrend = TextView(this).apply {
             text = trendArrow(latest?.direction); textSize = 28f; gravity = Gravity.CENTER
-            maxLines = 1; setTextColor(readingColor(latest?.sgv))
+            maxLines = 1; includeFontPadding = false; setPadding(0, 0, 0, 0)
+            setTextColor(readingColor(latest?.sgv))
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
             visibility = if (isGlucoseStale() || !prefs.getBoolean("overlay_show_trend", true)) View.GONE else View.VISIBLE
         }
         overlayGlucose = TextView(this).apply {
             text = glucoseDisplayText(); textSize = 24f; gravity = Gravity.CENTER
-            maxLines = 1
+            maxLines = 1; includeFontPadding = false; setPadding(0, 0, 0, 0)
             setTextColor(glucoseDisplayColor())
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
         }
@@ -1114,8 +1117,9 @@ class MainActivity : Activity() {
         readingRow.addView(overlayGlucose, LinearLayout.LayoutParams(-2, -2))
         readingRow.addView(overlayTrend, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(3) })
         overlayDetail = TextView(this).apply {
-            text = detail(overlay = true); textSize = 10f; gravity = Gravity.CENTER; setTextColor(detailColor())
-            maxLines = 2
+            text = detail(overlay = true).trim(); textSize = 10f; gravity = Gravity.CENTER; setTextColor(detailColor())
+            maxLines = 2; includeFontPadding = false; ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, 0, 0, 0); setLineSpacing(0f, 1f)
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
             visibility = if (text.isBlank()) View.GONE else View.VISIBLE
         }
@@ -1187,7 +1191,10 @@ class MainActivity : Activity() {
         val sideDp = minOf(width, height) / resources.displayMetrics.density
         overlayGlucose?.textSize = (sideDp * .28f).coerceIn(2f, 38f)
         overlayTrend?.textSize = (sideDp * .26f).coerceIn(2f, 36f)
-        overlayDetail?.textSize = prefs.getInt("overlay_detail_font_sp", 10).coerceIn(8, 20).toFloat()
+        overlayDetail?.setTextSize(
+            TypedValue.COMPLEX_UNIT_DIP,
+            prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20).toFloat()
+        )
     }
 
     private fun updateFloatingWindowSize(widthDp: Int, heightDp: Int) {
@@ -1348,7 +1355,7 @@ class MainActivity : Activity() {
         overlayTrend?.text = trendArrow(latest?.direction)
         overlayTrend?.setTextColor(readingColor(latest?.sgv))
         overlayTrend?.visibility = if (isGlucoseStale() || !prefs.getBoolean("overlay_show_trend", true)) View.GONE else View.VISIBLE
-        overlayDetail?.text = detail(overlay = true)
+        overlayDetail?.text = detail(overlay = true).trim()
         overlayDetail?.setTextColor(detailColor())
         overlayDetail?.visibility = if (overlayDetail?.text.isNullOrBlank()) View.GONE else View.VISIBLE
     }
