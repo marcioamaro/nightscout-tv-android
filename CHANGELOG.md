@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.8
+
+### Improvements
+
+- Add a font size control for the floating window's glucose delta and reading age.
+
 ## v1.4.7
 
 ### Improvements

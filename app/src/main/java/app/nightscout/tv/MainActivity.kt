@@ -509,6 +509,33 @@ class MainActivity : Activity() {
             windowHeightDp = value
             updateFloatingWindowSize(windowWidthDp, windowHeightDp)
         }
+        val detailFontSize = (prefs.getInt("overlay_detail_font_sp", 10)).coerceIn(8, 20)
+        controls.addView(settingLabel("Delta and reading age font size"), params(top = 4, bottom = 0))
+        val detailFontRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val detailFontValue = TextView(this).apply {
+            text = "$detailFontSize sp"; textSize = 13f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(115, 185, 255))
+        }
+        val detailFontSeek = SeekBar(this).apply {
+            max = 12
+            progress = detailFontSize - 8
+            applyFocusOutline()
+        }
+        detailFontRow.addView(detailFontSeek, LinearLayout.LayoutParams(0, dp(48), 1f))
+        detailFontRow.addView(detailFontValue, LinearLayout.LayoutParams(dp(58), dp(48)))
+        controls.addView(detailFontRow)
+        detailFontSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val size = progress + 8
+                detailFontValue.text = "$size sp"
+                if (fromUser) {
+                    prefs.edit().putInt("overlay_detail_font_sp", size).apply()
+                    overlayParams?.let { updateOverlayTextSize(it.width, it.height) }
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
         val positionChoice = choiceRow(
             "Window position",
             listOf("Top left", "Top right", "Bottom left", "Bottom right", "Free (drag)"),
@@ -1160,7 +1187,7 @@ class MainActivity : Activity() {
         val sideDp = minOf(width, height) / resources.displayMetrics.density
         overlayGlucose?.textSize = (sideDp * .28f).coerceIn(2f, 38f)
         overlayTrend?.textSize = (sideDp * .26f).coerceIn(2f, 36f)
-        overlayDetail?.textSize = (sideDp * .10f).coerceIn(1f, 14f)
+        overlayDetail?.textSize = prefs.getInt("overlay_detail_font_sp", 10).coerceIn(8, 20).toFloat()
     }
 
     private fun updateFloatingWindowSize(widthDp: Int, heightDp: Int) {
