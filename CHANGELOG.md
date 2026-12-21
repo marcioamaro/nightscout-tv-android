@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.13
+
+### Bug fixes
+
+- Respect the selected details font size and trim the floating window to its content without internal padding.
+- Set the minimum floating-window width to 30 dp and wrap details at the selected width.
+- Recalculate the floating window after data changes and when settings are saved; cap long content to the screen and allow scrolling.
+
 ## v1.4.12
 
 ### Improvements

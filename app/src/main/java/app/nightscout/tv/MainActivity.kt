@@ -15,7 +15,9 @@ import android.os.Build
 import android.os.Environment
 import android.os.Bundle
 import android.provider.Settings
-import android.text.TextUtils
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
@@ -32,6 +34,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
+import kotlin.math.ceil
 
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("nightscout", MODE_PRIVATE) }
@@ -45,6 +48,7 @@ class MainActivity : Activity() {
     private var overlayGlucose: TextView? = null
     private var overlayTrend: TextView? = null
     private var overlayDetail: TextView? = null
+    private var overlayDetailScroll: ScrollView? = null
     private var statusMessage: TextView? = null
     private var versionInfoText: TextView? = null
     private var updateDownloadButton: Button? = null
@@ -78,7 +82,7 @@ class MainActivity : Activity() {
     companion object {
         private var activeOverlayOwner: MainActivity? = null
         private const val MIN_WINDOW_SIZE_DP = 10
-        private const val MIN_WINDOW_WIDTH_DP = 100
+        private const val MIN_WINDOW_WIDTH_DP = 30
         private const val DEFAULT_WINDOW_SIZE_DP = 120
         private const val MAX_WINDOW_SIZE_DP = 300
         private const val WINDOW_SIZE_STEP_DP = 5
@@ -548,7 +552,7 @@ class MainActivity : Activity() {
             updateFloatingWindowSize(windowWidthDp)
         }
         val detailFontSize = prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20)
-        controls.addView(settingLabel("Delta and reading age font size (dp)"), params(top = 4, bottom = 0))
+        controls.addView(settingLabel("All details font size (dp)"), params(top = 4, bottom = 0))
         val detailFontRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val detailFontValue = TextView(this).apply {
             text = "$detailFontSize dp"; textSize = 13f; gravity = Gravity.CENTER
@@ -568,14 +572,12 @@ class MainActivity : Activity() {
                 detailFontValue.text = "$size dp"
                 if (fromUser) {
                     prefs.edit().putInt("overlay_detail_font_sp", size).apply()
-                    overlayParams?.let { updateOverlayTextSize(it.width, it.height) }
+                    overlayParams?.let { updateOverlayTextSize(it.width) }
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                overlayParams?.let { params ->
-                    updateFloatingWindowSize((params.width / resources.displayMetrics.density).roundToInt())
-                }
+                refreshOverlayGeometry()
             }
         })
         val positionChoice = choiceRow(
@@ -1154,7 +1156,7 @@ class MainActivity : Activity() {
         if (overlayView != null || overlayParams != null || !Settings.canDrawOverlays(this)) return
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             setPadding(0, 0, 0, 0)
             background = overlayPanelBackground(prefs.getInt("overlay_style", 0))
         }
@@ -1176,18 +1178,32 @@ class MainActivity : Activity() {
         readingRow.addView(overlayGlucose, LinearLayout.LayoutParams(-2, -2))
         readingRow.addView(overlayTrend, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(3) })
         overlayDetail = TextView(this).apply {
-            text = detail(overlay = true).trim(); textSize = 10f; gravity = Gravity.CENTER; setTextColor(detailColor())
-            maxLines = 12; includeFontPadding = false; ellipsize = TextUtils.TruncateAt.END
+            text = detail(overlay = true).trim()
+            textSize = prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20).toFloat()
+            gravity = Gravity.CENTER
+            setTextColor(detailColor())
+            includeFontPadding = false
             setPadding(0, 0, 0, 0); setLineSpacing(0f, 1f)
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
             visibility = if (text.isBlank()) View.GONE else View.VISIBLE
         }
         panel.addView(readingRow, LinearLayout.LayoutParams(-1, -2))
-        panel.addView(overlayDetail, LinearLayout.LayoutParams(-1, -2))
+        val detailScroll = ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
+            isFocusable = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            setPadding(0, 0, 0, 0)
+            addView(overlayDetail, FrameLayout.LayoutParams(-1, -2))
+        }
+        overlayDetailScroll = detailScroll
+        panel.addView(detailScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val defaultWidth = maxOf(MIN_WINDOW_WIDTH_DP, snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP)))
-        val widthPx = dp(defaultWidth)
-        val heightPx = dp(requiredOverlayHeightDp())
+        val maxWidthPx = dp(defaultWidth)
+        updateOverlayTextSize(maxWidthPx)
+        val widthPx = fitOverlayWidthPx(maxWidthPx)
+        val heightPx = requiredOverlayHeightPx(widthPx)
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
         val savedX = prefs.getInt("overlay_x_dp", 24)
@@ -1210,7 +1226,6 @@ class MainActivity : Activity() {
         overlayParams = layout
         overlayView = panel
         panel.alpha = prefs.getInt("opacity", 100) / 100f
-        updateOverlayTextSize(layout.width, layout.height)
         installWindowDrag(panel, layout)
         try {
             (getSystemService(WINDOW_SERVICE) as WindowManager).addView(panel, layout)
@@ -1247,54 +1262,77 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun updateOverlayTextSize(width: Int, height: Int) {
-        val density = resources.displayMetrics.density
-        val sideDp = minOf(width, height) / density
-        val widthDp = width / density
-        val heightDp = height / density
-        val detailLines = enabledOverlayDetailLines().coerceAtLeast(1)
-        val maxFontByHeight = ((heightDp - sideDp * .34f - 8) / detailLines - 5).coerceAtLeast(6f)
-        overlayGlucose?.textSize = (sideDp * .28f).coerceIn(2f, 38f)
-        overlayTrend?.textSize = (sideDp * .26f).coerceIn(2f, 36f)
+    private fun updateOverlayTextSize(width: Int) {
+        val widthDp = width / resources.displayMetrics.density
+        overlayGlucose?.textSize = (widthDp * .28f).coerceIn(2f, 38f)
+        overlayTrend?.textSize = (widthDp * .26f).coerceIn(2f, 36f)
         overlayDetail?.setTextSize(
             TypedValue.COMPLEX_UNIT_DIP,
-            minOf(
-                prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20).toFloat(),
-                (widthDp * .08f).coerceAtLeast(6f),
-                maxFontByHeight
-            )
+            prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20).toFloat()
         )
     }
 
-    private fun enabledOverlayDetailLines(): Int {
-        val hasMainDetails = prefs.getBoolean("overlay_show_unit", true) || prefs.getBoolean("overlay_show_delta", true)
-        return (if (hasMainDetails) 1 else 0) +
-            (if (prefs.getBoolean("overlay_show_age", true)) 1 else 0) +
-            listOf(
-                "overlay_show_iob", "overlay_show_cob", "overlay_show_loop_update",
-                "overlay_show_uploader_battery", "overlay_show_pump_battery",
-                "overlay_show_reservoir", "overlay_show_basal", "overlay_show_pump_state",
-                "overlay_show_forecast"
-            ).count { prefs.getBoolean(it, false) }
-    }
-
-    private fun requiredOverlayHeightDp(): Int {
-        val detailLines = enabledOverlayDetailLines()
-        val widthDp = maxOf(
-            MIN_WINDOW_WIDTH_DP,
-            snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP))
-        )
-        val detailFont = minOf(
-            prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20),
-            (widthDp * .08f).toInt().coerceAtLeast(6)
-        )
-        val detailHeight = detailLines * (detailFont + 5) + 8
-        val autoHeight = if (detailHeight / .66f <= widthDp) {
-            detailHeight / .66f
-        } else {
-            widthDp * .34f + detailHeight
+    private fun fitOverlayWidthPx(maxWidthPx: Int): Int {
+        var candidate = maxOf(dp(MIN_WINDOW_WIDTH_DP), maxWidthPx)
+        repeat(5) {
+            updateOverlayTextSize(candidate)
+            val measured = measureOverlayContentWidthPx(candidate)
+            val next = maxOf(dp(MIN_WINDOW_WIDTH_DP), measured)
+            if (next == candidate) return candidate
+            candidate = next
         }
-        return maxOf(50, snapWindowSizeDp(autoHeight.toInt()))
+        updateOverlayTextSize(candidate)
+        return candidate
+    }
+
+    private fun measureOverlayContentWidthPx(availableWidthPx: Int): Int {
+        val detailText = overlayDetail?.text?.toString()?.trim().orEmpty()
+        val detailPaint = TextPaint(overlayDetail?.paint).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textSize = prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20) * resources.displayMetrics.density
+        }
+        val detailLayout = if (detailText.isEmpty()) null else StaticLayout.Builder
+            .obtain(detailText, 0, detailText.length, detailPaint, availableWidthPx.coerceAtLeast(1))
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+            .setLineSpacing(0f, 1f)
+            .build()
+        val detailWidth = detailLayout?.let { layout ->
+            (0 until layout.lineCount).maxOfOrNull(layout::getLineWidth) ?: 0f
+        } ?: 0f
+        val readingWidth = (overlayGlucose?.paint?.measureText(overlayGlucose?.text?.toString().orEmpty()) ?: 0f) +
+            if (overlayTrend?.visibility == View.VISIBLE) {
+                (overlayTrend?.paint?.measureText(overlayTrend?.text?.toString().orEmpty()) ?: 0f) + dp(3)
+            } else 0f
+        val contentWidth = ceil(maxOf(detailWidth, readingWidth)).toInt()
+        return contentWidth
+    }
+
+    private fun requiredOverlayHeightPx(widthPx: Int): Int {
+        val density = resources.displayMetrics.density
+        val detailText = overlayDetail?.text?.toString()?.trim().orEmpty()
+        overlayDetailScroll?.visibility = if (detailText.isEmpty()) View.GONE else View.VISIBLE
+        val detailHeight = if (detailText.isEmpty()) 0 else {
+            val paint = TextPaint(overlayDetail?.paint).apply {
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                textSize = prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20) * density
+            }
+            StaticLayout.Builder.obtain(detailText, 0, detailText.length, paint, widthPx.coerceAtLeast(1))
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setIncludePad(false)
+                .setLineSpacing(0f, 1f)
+                .build()
+                .height
+        }
+        val row = overlayGlucose?.parent?.let { it as? LinearLayout }
+        row?.measure(
+            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val rowHeight = row?.measuredHeight ?: 0
+        val required = rowHeight + detailHeight
+        val screenHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        return required.coerceIn(1, screenHeight)
     }
 
     private fun overlayPanelBackground(style: Int): GradientDrawable = GradientDrawable().apply {
@@ -1310,15 +1348,10 @@ class MainActivity : Activity() {
     }
 
     private fun updateFloatingWindowSize(widthDp: Int) {
-        val params = overlayParams ?: return
+        if (overlayParams == null) return
         val adjustedWidthDp = maxOf(snapWindowSizeDp(widthDp), MIN_WINDOW_WIDTH_DP)
         prefs.edit().putInt("overlay_width_dp", adjustedWidthDp).apply()
-        params.width = dp(adjustedWidthDp)
-        params.height = dp(requiredOverlayHeightDp())
-        updateFloatingWindowPosition(params, prefs.getInt("overlay_position", 3))
-        runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(overlayView, params) }
-        updateOverlayTextSize(params.width, params.height)
-        persistFloatingWindowGeometry(params)
+        refreshOverlayGeometry()
     }
 
     private fun updateFloatingWindowPosition(layout: WindowManager.LayoutParams, position: Int) {
@@ -1342,7 +1375,6 @@ class MainActivity : Activity() {
     private fun persistFloatingWindowGeometry(layout: WindowManager.LayoutParams) {
         val density = resources.displayMetrics.density
         prefs.edit()
-            .putInt("overlay_width_dp", snapWindowSizeDp((layout.width / density).roundToInt()))
             .putInt("overlay_height_dp", snapWindowSizeDp((layout.height / density).roundToInt()))
             .putInt("overlay_x_dp", ((resources.displayMetrics.widthPixels - layout.width - layout.x) / density).roundToInt().coerceAtLeast(0))
             .putInt("overlay_y_dp", (layout.y / density).roundToInt().coerceAtLeast(0))
@@ -1352,7 +1384,8 @@ class MainActivity : Activity() {
     private fun removeFloatingWindow() {
         if (activeOverlayOwner != null && activeOverlayOwner !== this) return
         overlayView?.let { view -> runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeViewImmediate(view) } }
-        overlayView = null; overlayGlucose = null; overlayTrend = null; overlayDetail = null; overlayParams = null
+        overlayView = null; overlayGlucose = null; overlayTrend = null; overlayDetail = null
+        overlayDetailScroll = null; overlayParams = null
         if (activeOverlayOwner === this) activeOverlayOwner = null
     }
 
@@ -1476,6 +1509,17 @@ class MainActivity : Activity() {
         overlayDetail?.text = detail(overlay = true).trim()
         overlayDetail?.setTextColor(detailColor())
         overlayDetail?.visibility = if (overlayDetail?.text.isNullOrBlank()) View.GONE else View.VISIBLE
+        refreshOverlayGeometry()
+    }
+
+    private fun refreshOverlayGeometry() {
+        val params = overlayParams ?: return
+        val maxWidthPx = dp(maxOf(MIN_WINDOW_WIDTH_DP, prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP)))
+        params.width = fitOverlayWidthPx(maxWidthPx)
+        params.height = requiredOverlayHeightPx(params.width)
+        updateFloatingWindowPosition(params, prefs.getInt("overlay_position", 3))
+        runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(overlayView, params) }
+        persistFloatingWindowGeometry(params)
     }
 
     private fun detail(overlay: Boolean = false): String {
