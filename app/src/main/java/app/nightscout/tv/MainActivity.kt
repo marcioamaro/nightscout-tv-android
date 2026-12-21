@@ -68,7 +68,8 @@ class MainActivity : Activity() {
     private data class LoopMetrics(
         val iob: Double?,
         val cob: Double?,
-        val uploaderBattery: Double?,
+        val phoneBattery: Double?,
+        val bridgeBattery: Double?,
         val pumpBattery: Double?,
         val reservoir: Double?,
         val basalRate: Double?,
@@ -530,7 +531,11 @@ class MainActivity : Activity() {
         val showIob = contentToggle("Insulin on board (IOB)", "overlay_show_iob", default = false)
         val showCob = contentToggle("Carbs on board (COB)", "overlay_show_cob", default = false)
         val showLoopUpdate = contentToggle("Last loop update", "overlay_show_loop_update", default = false)
-        val showUploaderBattery = contentToggle("Uploader battery", "overlay_show_uploader_battery", default = false)
+        val showPhoneBattery = contentToggle(
+            "Smartphone battery (uploader)", "overlay_show_phone_battery",
+            default = prefs.getBoolean("overlay_show_uploader_battery", false)
+        )
+        val showBridgeBattery = contentToggle("Bubble / Libre bridge battery", "overlay_show_bridge_battery", default = false)
         val showPumpBattery = contentToggle("Pump battery", "overlay_show_pump_battery", default = false)
         val showReservoir = contentToggle("Pump reservoir", "overlay_show_reservoir", default = false)
         val showBasal = contentToggle("Basal rate", "overlay_show_basal", default = false)
@@ -696,7 +701,9 @@ class MainActivity : Activity() {
                 .putBoolean("overlay_show_iob", showIob.isChecked)
                 .putBoolean("overlay_show_cob", showCob.isChecked)
                 .putBoolean("overlay_show_loop_update", showLoopUpdate.isChecked)
-                .putBoolean("overlay_show_uploader_battery", showUploaderBattery.isChecked)
+                .putBoolean("overlay_show_phone_battery", showPhoneBattery.isChecked)
+                .putBoolean("overlay_show_uploader_battery", showPhoneBattery.isChecked)
+                .putBoolean("overlay_show_bridge_battery", showBridgeBattery.isChecked)
                 .putBoolean("overlay_show_pump_battery", showPumpBattery.isChecked)
                 .putBoolean("overlay_show_reservoir", showReservoir.isChecked)
                 .putBoolean("overlay_show_basal", showBasal.isChecked)
@@ -1564,7 +1571,8 @@ class MainActivity : Activity() {
             metricLine(prefs.getBoolean("overlay_show_cob", false), "COB", loopMetrics?.cob, "g", 0),
             if (overlay && prefs.getBoolean("overlay_show_loop_update", false))
                 if (loopMetrics?.hasLoopData == true) "Loop ${statusAge ?: "—"}" else "Loop —" else null,
-            metricLine(prefs.getBoolean("overlay_show_uploader_battery", false), "Upload batt", loopMetrics?.uploaderBattery, "%", 0),
+            metricLine(prefs.getBoolean("overlay_show_phone_battery", prefs.getBoolean("overlay_show_uploader_battery", false)), "Phone batt", loopMetrics?.phoneBattery, "%", 0),
+            metricLine(prefs.getBoolean("overlay_show_bridge_battery", false), "Bubble batt", loopMetrics?.bridgeBattery, "%", 0),
             metricLine(prefs.getBoolean("overlay_show_pump_battery", false), "Pump batt", loopMetrics?.pumpBattery, "%", 0),
             metricLine(prefs.getBoolean("overlay_show_reservoir", false), "Reservoir", loopMetrics?.reservoir, "U", 0),
             metricLine(prefs.getBoolean("overlay_show_basal", false), "Basal", loopMetrics?.basalRate, "U/h", 2),
@@ -1596,13 +1604,18 @@ class MainActivity : Activity() {
             connection.disconnect()
         }
         val array = JSONArray(body)
-        return (0 until array.length())
+        val statuses = (0 until array.length())
             .mapNotNull { index -> parseLoopMetrics(array.optJSONObject(index)) }
             .filter {
-                it.iob != null || it.cob != null || it.uploaderBattery != null || it.pumpBattery != null ||
+                it.iob != null || it.cob != null || it.phoneBattery != null || it.bridgeBattery != null || it.pumpBattery != null ||
                     it.reservoir != null || it.basalRate != null || it.suspended != null || it.forecast != null || it.hasLoopData
             }
-            .maxByOrNull { it.timestamp }
+        val latest = statuses.maxByOrNull { it.timestamp } ?: return null
+        val newestFirst = statuses.sortedByDescending { it.timestamp }
+        return latest.copy(
+            phoneBattery = newestFirst.firstNotNullOfOrNull { it.phoneBattery },
+            bridgeBattery = newestFirst.firstNotNullOfOrNull { it.bridgeBattery }
+        )
     }
 
     private fun parseLoopMetrics(obj: org.json.JSONObject?): LoopMetrics? {
@@ -1612,11 +1625,18 @@ class MainActivity : Activity() {
                 if (obj.has("date")) obj.optLong("date", 0L)
                 else runCatching { java.time.Instant.parse(obj.optString("dateString")).toEpochMilli() }.getOrDefault(0L)
             }
+        val uploader = obj.optJSONObject("uploader")
+        val uploaderType = uploader?.optString("type").orEmpty().uppercase(Locale.ROOT)
+        val uploaderBattery = findMetricExact(uploader, setOf("battery", "percent"))
+        val phoneBattery = findMetricExact(obj, setOf("uploaderbattery"))
+            ?: uploaderBattery?.takeIf { uploaderType.isBlank() || uploaderType == "PHONE" || uploaderType == "WIFI_UPLOADER" }
+        val bridgeBattery = uploaderBattery?.takeIf { uploaderType == "BRIDGE" }
+            ?: findMetricExact(uploader, setOf("bridgebattery", "sensorbattery", "transmitterbattery"))
         return LoopMetrics(
             iob = findMetric(obj, setOf("iob")),
             cob = findMetric(obj, setOf("cob", "mealcob")),
-            uploaderBattery = findMetric(obj, setOf("uploaderbattery"))
-                ?: findMetric(obj.optJSONObject("uploader"), setOf("battery", "percent")),
+            phoneBattery = phoneBattery,
+            bridgeBattery = bridgeBattery,
             pumpBattery = findMetric(obj.optJSONObject("pump"), setOf("batterypercent", "percent")),
             reservoir = findMetric(obj.optJSONObject("pump"), setOf("reservoir")),
             basalRate = findMetric(obj.optJSONObject("openaps")?.optJSONObject("enacted"), setOf("rate"))
@@ -1652,6 +1672,19 @@ class MainActivity : Activity() {
             } ?: keys.firstNotNullOfOrNull { key -> findMetric(value.opt(key), names) }
         }
         is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { index -> findMetric(value.opt(index), names) }
+        else -> null
+    }
+
+    private fun findMetricExact(value: Any?, names: Set<String>): Double? = when (value) {
+        is Number -> value.toDouble().takeIf { it.isFinite() }
+        is org.json.JSONObject -> {
+            val keys = value.keys().asSequence().toList()
+            keys.firstNotNullOfOrNull { key ->
+                val normalized = key.filter(Char::isLetterOrDigit).lowercase(Locale.ROOT)
+                if (normalized in names) findMetricExact(value.opt(key), names) else null
+            } ?: keys.firstNotNullOfOrNull { key -> findMetricExact(value.opt(key), names) }
+        }
+        is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { index -> findMetricExact(value.opt(index), names) }
         else -> null
     }
 

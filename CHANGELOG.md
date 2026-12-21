@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.18
+
+### Improvements
+
+- Add separate optional display items for the smartphone uploader battery and Bubble / Libre bridge battery.
+- Read the Bubble / Libre bridge value from xDrip+ bridge battery uploads in Nightscout device status.
+
 ## v1.4.17
 
 ### Bug fixes
