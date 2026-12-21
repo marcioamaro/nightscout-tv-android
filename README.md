@@ -44,7 +44,7 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 
 - Full-screen glucose reading with trend arrow, delta, and reading age.
 - Compact floating glucose window that stays over other TV apps.
-- Adjustable window width, height, and opacity. Text scales with the window.
+- Adjustable window width and opacity. The window height and text size adapt to the enabled content.
 - Place the floating window flush against any screen corner or drag it freely; corner placement stays anchored when resized.
 - Saving settings opens a single floating window with the saved size and position.
 - Organize configuration options into five numbered sections for navigation with an Android TV remote.
@@ -58,6 +58,8 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 - Choose preset themes or customize background and reading colors.
 - Choose the refresh interval and when stale readings change to a red `---`.
 - Choose which details appear in the floating window.
+- Optionally show IOB, COB, last loop update, uploader and pump battery, pump reservoir, basal rate, pump state, and loop glucose forecast in the floating window. Values appear when Nightscout receives them from the uploader or loop.
+- Automatically fit the floating-window height to its enabled details; adjust its width in settings.
 - Validate the Nightscout URL and glucose thresholds before saving.
 - Connection diagnostics for common URL, HTTP, DNS, timeout, and TLS errors.
 - Configurable automatic refresh every 1, 2, 5, or 10 minutes from Nightscout API v1.

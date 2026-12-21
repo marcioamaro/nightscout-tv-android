@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.12
+
+### Improvements
+
+- Add optional IOB, COB, last loop update, uploader and pump battery, pump reservoir, basal rate, pump state, and glucose forecast details to the floating window.
+- Automatically size the floating window's height to fit enabled details and keep a width control in settings.
+- Prevent multiple floating-window instances from being attached at the same time.
+
 ## v1.4.11
 
 ### Improvements

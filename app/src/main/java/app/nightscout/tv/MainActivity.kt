@@ -54,13 +54,36 @@ class MainActivity : Activity() {
     private var overlayParams: WindowManager.LayoutParams? = null
     private var latest: Reading? = null
     private var prior: Reading? = null
+    private var latestLoopMetrics: LoopMetrics? = null
     private var refresh: Runnable? = null
     private var ageTick: Runnable? = null
     private var pendingOverlay = false
     private var pendingOverlayMovesTaskToBack = true
 
     data class Reading(val sgv: Int, val timestamp: Long, val direction: String)
+    private data class LoopMetrics(
+        val iob: Double?,
+        val cob: Double?,
+        val uploaderBattery: Double?,
+        val pumpBattery: Double?,
+        val reservoir: Double?,
+        val basalRate: Double?,
+        val suspended: Boolean?,
+        val forecast: Double?,
+        val hasLoopData: Boolean,
+        val timestamp: Long
+    )
     private data class LatestRelease(val version: String, val apkUrl: String)
+
+    companion object {
+        private var activeOverlayOwner: MainActivity? = null
+        private const val MIN_WINDOW_SIZE_DP = 10
+        private const val MIN_WINDOW_WIDTH_DP = 100
+        private const val DEFAULT_WINDOW_SIZE_DP = 120
+        private const val MAX_WINDOW_SIZE_DP = 300
+        private const val WINDOW_SIZE_STEP_DP = 5
+        private const val LOOP_METRICS_MAX_AGE_MS = 15 * 60_000L
+    }
 
     private val downloadCompleteReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -500,6 +523,15 @@ class MainActivity : Activity() {
         val showUnit = contentToggle("Unit", "overlay_show_unit")
         val showDelta = contentToggle("Glucose change (delta)", "overlay_show_delta")
         val showAge = contentToggle("Reading age", "overlay_show_age")
+        val showIob = contentToggle("Insulin on board (IOB)", "overlay_show_iob", default = false)
+        val showCob = contentToggle("Carbs on board (COB)", "overlay_show_cob", default = false)
+        val showLoopUpdate = contentToggle("Last loop update", "overlay_show_loop_update", default = false)
+        val showUploaderBattery = contentToggle("Uploader battery", "overlay_show_uploader_battery", default = false)
+        val showPumpBattery = contentToggle("Pump battery", "overlay_show_pump_battery", default = false)
+        val showReservoir = contentToggle("Pump reservoir", "overlay_show_reservoir", default = false)
+        val showBasal = contentToggle("Basal rate", "overlay_show_basal", default = false)
+        val showPumpState = contentToggle("Pump suspended state", "overlay_show_pump_state", default = false)
+        val showForecast = contentToggle("Loop glucose forecast", "overlay_show_forecast", default = false)
         val openOnStartup = CheckBox(this).apply {
             text = "Open on startup"
             isChecked = prefs.getBoolean("open_on_startup", false)
@@ -509,16 +541,11 @@ class MainActivity : Activity() {
             applyFocusOutline()
         }
         controls.addView(openOnStartup, LinearLayout.LayoutParams(-1, dp(44)))
-        var windowWidthDp = snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP))
-        var windowHeightDp = snapWindowSizeDp(prefs.getInt("overlay_height_dp", DEFAULT_WINDOW_SIZE_DP))
-        controls.addView(settingLabel("Window size"), params(top = 6, bottom = 2))
-        val widthSeek = dimensionSliderRow(controls, "Width", windowWidthDp, "overlay_width_dp") { value ->
+        var windowWidthDp = maxOf(MIN_WINDOW_WIDTH_DP, snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP)))
+        controls.addView(settingLabel("Window width"), params(top = 6, bottom = 2))
+        val widthSeek = dimensionSliderRow(controls, "Width", windowWidthDp, "overlay_width_dp", MIN_WINDOW_WIDTH_DP) { value ->
             windowWidthDp = value
-            updateFloatingWindowSize(windowWidthDp, windowHeightDp)
-        }
-        val heightSeek = dimensionSliderRow(controls, "Height", windowHeightDp, "overlay_height_dp") { value ->
-            windowHeightDp = value
-            updateFloatingWindowSize(windowWidthDp, windowHeightDp)
+            updateFloatingWindowSize(windowWidthDp)
         }
         val detailFontSize = prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20)
         controls.addView(settingLabel("Delta and reading age font size (dp)"), params(top = 4, bottom = 0))
@@ -545,7 +572,11 @@ class MainActivity : Activity() {
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                overlayParams?.let { params ->
+                    updateFloatingWindowSize((params.width / resources.displayMetrics.density).roundToInt())
+                }
+            }
         })
         val positionChoice = choiceRow(
             "Window position",
@@ -615,9 +646,17 @@ class MainActivity : Activity() {
                 .putBoolean("overlay_show_unit", showUnit.isChecked)
                 .putBoolean("overlay_show_delta", showDelta.isChecked)
                 .putBoolean("overlay_show_age", showAge.isChecked)
+                .putBoolean("overlay_show_iob", showIob.isChecked)
+                .putBoolean("overlay_show_cob", showCob.isChecked)
+                .putBoolean("overlay_show_loop_update", showLoopUpdate.isChecked)
+                .putBoolean("overlay_show_uploader_battery", showUploaderBattery.isChecked)
+                .putBoolean("overlay_show_pump_battery", showPumpBattery.isChecked)
+                .putBoolean("overlay_show_reservoir", showReservoir.isChecked)
+                .putBoolean("overlay_show_basal", showBasal.isChecked)
+                .putBoolean("overlay_show_pump_state", showPumpState.isChecked)
+                .putBoolean("overlay_show_forecast", showForecast.isChecked)
                 .putBoolean("open_on_startup", openOnStartup.isChecked)
-                .putInt("overlay_width_dp", widthSeek.progress * WINDOW_SIZE_STEP_DP + MIN_WINDOW_SIZE_DP)
-                .putInt("overlay_height_dp", heightSeek.progress * WINDOW_SIZE_STEP_DP + MIN_WINDOW_SIZE_DP)
+                .putInt("overlay_width_dp", widthSeek.progress * WINDOW_SIZE_STEP_DP + MIN_WINDOW_WIDTH_DP)
                 .putInt("overlay_position", positionChoice.selectedItemPosition)
                 .putInt("overlay_style", windowStyleChoice.selectedItemPosition)
                 .putLong("saved_at", System.currentTimeMillis())
@@ -750,9 +789,10 @@ class MainActivity : Activity() {
         label: String,
         currentDp: Int,
         preferenceKey: String,
+        minimumDp: Int = MIN_WINDOW_SIZE_DP,
         onChanged: (Int) -> Unit
     ): SeekBar {
-        val snappedCurrentDp = snapWindowSizeDp(currentDp)
+        val snappedCurrentDp = maxOf(minimumDp, snapWindowSizeDp(currentDp))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         row.addView(settingLabel(label), LinearLayout.LayoutParams(dp(92), dp(48)))
         val value = TextView(this).apply {
@@ -760,8 +800,8 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(115, 185, 255))
         }
         val seek = SeekBar(this).apply {
-            max = (MAX_WINDOW_SIZE_DP - MIN_WINDOW_SIZE_DP) / WINDOW_SIZE_STEP_DP
-            progress = (snappedCurrentDp - MIN_WINDOW_SIZE_DP) / WINDOW_SIZE_STEP_DP
+            max = (MAX_WINDOW_SIZE_DP - minimumDp) / WINDOW_SIZE_STEP_DP
+            progress = (snappedCurrentDp - minimumDp) / WINDOW_SIZE_STEP_DP
             applyFocusOutline()
         }
         row.addView(seek, LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -769,7 +809,7 @@ class MainActivity : Activity() {
         parent.addView(row)
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val size = progress * WINDOW_SIZE_STEP_DP + MIN_WINDOW_SIZE_DP
+                val size = progress * WINDOW_SIZE_STEP_DP + minimumDp
                 value.text = "$size dp"
                 onChanged(size)
             }
@@ -777,7 +817,7 @@ class MainActivity : Activity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 prefs.edit().putInt(
                     preferenceKey,
-                    (seekBar?.progress ?: 0) * WINDOW_SIZE_STEP_DP + MIN_WINDOW_SIZE_DP
+                    (seekBar?.progress ?: 0) * WINDOW_SIZE_STEP_DP + minimumDp
                 ).apply()
             }
         })
@@ -1110,6 +1150,7 @@ class MainActivity : Activity() {
     }
 
     private fun showFloatingWindow(moveActivityToBack: Boolean = true) {
+        if (activeOverlayOwner != null && activeOverlayOwner !== this) return
         if (overlayView != null || overlayParams != null || !Settings.canDrawOverlays(this)) return
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1136,7 +1177,7 @@ class MainActivity : Activity() {
         readingRow.addView(overlayTrend, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(3) })
         overlayDetail = TextView(this).apply {
             text = detail(overlay = true).trim(); textSize = 10f; gravity = Gravity.CENTER; setTextColor(detailColor())
-            maxLines = 2; includeFontPadding = false; ellipsize = TextUtils.TruncateAt.END
+            maxLines = 12; includeFontPadding = false; ellipsize = TextUtils.TruncateAt.END
             setPadding(0, 0, 0, 0); setLineSpacing(0f, 1f)
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
             visibility = if (text.isBlank()) View.GONE else View.VISIBLE
@@ -1144,10 +1185,9 @@ class MainActivity : Activity() {
         panel.addView(readingRow, LinearLayout.LayoutParams(-1, -2))
         panel.addView(overlayDetail, LinearLayout.LayoutParams(-1, -2))
 
-        val defaultWidth = snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP))
-        val defaultHeight = snapWindowSizeDp(prefs.getInt("overlay_height_dp", DEFAULT_WINDOW_SIZE_DP))
+        val defaultWidth = maxOf(MIN_WINDOW_WIDTH_DP, snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP)))
         val widthPx = dp(defaultWidth)
-        val heightPx = dp(defaultHeight)
+        val heightPx = dp(requiredOverlayHeightDp())
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
         val savedX = prefs.getInt("overlay_x_dp", 24)
@@ -1174,9 +1214,11 @@ class MainActivity : Activity() {
         installWindowDrag(panel, layout)
         try {
             (getSystemService(WINDOW_SERVICE) as WindowManager).addView(panel, layout)
+            activeOverlayOwner = this
             persistFloatingWindowGeometry(layout)
             if (moveActivityToBack) moveTaskToBack(true)
         } catch (_: Exception) {
+            if (activeOverlayOwner === this) activeOverlayOwner = null
             overlayView = null; overlayParams = null
             Toast.makeText(this, "Could not open the floating window", Toast.LENGTH_LONG).show()
         }
@@ -1206,13 +1248,53 @@ class MainActivity : Activity() {
     }
 
     private fun updateOverlayTextSize(width: Int, height: Int) {
-        val sideDp = minOf(width, height) / resources.displayMetrics.density
+        val density = resources.displayMetrics.density
+        val sideDp = minOf(width, height) / density
+        val widthDp = width / density
+        val heightDp = height / density
+        val detailLines = enabledOverlayDetailLines().coerceAtLeast(1)
+        val maxFontByHeight = ((heightDp - sideDp * .34f - 8) / detailLines - 5).coerceAtLeast(6f)
         overlayGlucose?.textSize = (sideDp * .28f).coerceIn(2f, 38f)
         overlayTrend?.textSize = (sideDp * .26f).coerceIn(2f, 36f)
         overlayDetail?.setTextSize(
             TypedValue.COMPLEX_UNIT_DIP,
-            prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20).toFloat()
+            minOf(
+                prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20).toFloat(),
+                (widthDp * .08f).coerceAtLeast(6f),
+                maxFontByHeight
+            )
         )
+    }
+
+    private fun enabledOverlayDetailLines(): Int {
+        val hasMainDetails = prefs.getBoolean("overlay_show_unit", true) || prefs.getBoolean("overlay_show_delta", true)
+        return (if (hasMainDetails) 1 else 0) +
+            (if (prefs.getBoolean("overlay_show_age", true)) 1 else 0) +
+            listOf(
+                "overlay_show_iob", "overlay_show_cob", "overlay_show_loop_update",
+                "overlay_show_uploader_battery", "overlay_show_pump_battery",
+                "overlay_show_reservoir", "overlay_show_basal", "overlay_show_pump_state",
+                "overlay_show_forecast"
+            ).count { prefs.getBoolean(it, false) }
+    }
+
+    private fun requiredOverlayHeightDp(): Int {
+        val detailLines = enabledOverlayDetailLines()
+        val widthDp = maxOf(
+            MIN_WINDOW_WIDTH_DP,
+            snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP))
+        )
+        val detailFont = minOf(
+            prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20),
+            (widthDp * .08f).toInt().coerceAtLeast(6)
+        )
+        val detailHeight = detailLines * (detailFont + 5) + 8
+        val autoHeight = if (detailHeight / .66f <= widthDp) {
+            detailHeight / .66f
+        } else {
+            widthDp * .34f + detailHeight
+        }
+        return maxOf(50, snapWindowSizeDp(autoHeight.toInt()))
     }
 
     private fun overlayPanelBackground(style: Int): GradientDrawable = GradientDrawable().apply {
@@ -1227,10 +1309,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun updateFloatingWindowSize(widthDp: Int, heightDp: Int) {
+    private fun updateFloatingWindowSize(widthDp: Int) {
         val params = overlayParams ?: return
-        params.width = dp(snapWindowSizeDp(widthDp))
-        params.height = dp(snapWindowSizeDp(heightDp))
+        val adjustedWidthDp = maxOf(snapWindowSizeDp(widthDp), MIN_WINDOW_WIDTH_DP)
+        prefs.edit().putInt("overlay_width_dp", adjustedWidthDp).apply()
+        params.width = dp(adjustedWidthDp)
+        params.height = dp(requiredOverlayHeightDp())
         updateFloatingWindowPosition(params, prefs.getInt("overlay_position", 3))
         runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(overlayView, params) }
         updateOverlayTextSize(params.width, params.height)
@@ -1266,15 +1350,10 @@ class MainActivity : Activity() {
     }
 
     private fun removeFloatingWindow() {
+        if (activeOverlayOwner != null && activeOverlayOwner !== this) return
         overlayView?.let { view -> runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeViewImmediate(view) } }
         overlayView = null; overlayGlucose = null; overlayTrend = null; overlayDetail = null; overlayParams = null
-    }
-
-    companion object {
-        private const val MIN_WINDOW_SIZE_DP = 10
-        private const val DEFAULT_WINDOW_SIZE_DP = 50
-        private const val MAX_WINDOW_SIZE_DP = 300
-        private const val WINDOW_SIZE_STEP_DP = 5
+        if (activeOverlayOwner === this) activeOverlayOwner = null
     }
 
     private fun snapWindowSizeDp(value: Int): Int {
@@ -1318,7 +1397,9 @@ class MainActivity : Activity() {
                 val array = JSONArray(body)
                 val values = (0 until array.length()).mapNotNull { i -> parseReading(array.optJSONObject(i)) }
                     .sortedByDescending { it.timestamp }
+                val loopMetrics = runCatching { fetchLoopMetrics(base, token) }.getOrNull()
                 runOnUiThread {
+                    latestLoopMetrics = loopMetrics
                     if (values.isNotEmpty()) {
                         latest = values[0]
                         prior = values.getOrNull(1)
@@ -1413,8 +1494,112 @@ class MainActivity : Activity() {
             if (!stale && (!overlay || prefs.getBoolean("overlay_show_delta", true))) add("Δ $deltaText")
         }.joinToString(" · ")
         val showAge = !overlay || prefs.getBoolean("overlay_show_age", true)
+        val loopMetrics = latestLoopMetrics?.takeIf {
+            it.timestamp > 0L && System.currentTimeMillis() - it.timestamp in 0..LOOP_METRICS_MAX_AGE_MS
+        }
+        fun metricLine(enabled: Boolean, label: String, value: Double?, unit: String, decimals: Int): String? {
+            if (!overlay || !enabled) return null
+            val formatted = value?.let { String.format(Locale.getDefault(), "% .${decimals}f %s", it, unit).trim() } ?: "—"
+            return "$label $formatted"
+        }
+        val statusAge = loopMetrics?.let { metric ->
+            val minutes = ((System.currentTimeMillis() - metric.timestamp).coerceAtLeast(0) / 60_000L)
+            when { minutes < 1 -> "now"; minutes < 60 -> "${minutes}m"; else -> "${minutes / 60}h ${minutes % 60}m" }
+        }
+        val optionalLines = listOfNotNull(
+            metricLine(prefs.getBoolean("overlay_show_iob", false), "IOB", loopMetrics?.iob, "U", 1),
+            metricLine(prefs.getBoolean("overlay_show_cob", false), "COB", loopMetrics?.cob, "g", 0),
+            if (overlay && prefs.getBoolean("overlay_show_loop_update", false))
+                if (loopMetrics?.hasLoopData == true) "Loop ${statusAge ?: "—"}" else "Loop —" else null,
+            metricLine(prefs.getBoolean("overlay_show_uploader_battery", false), "Upload batt", loopMetrics?.uploaderBattery, "%", 0),
+            metricLine(prefs.getBoolean("overlay_show_pump_battery", false), "Pump batt", loopMetrics?.pumpBattery, "%", 0),
+            metricLine(prefs.getBoolean("overlay_show_reservoir", false), "Reservoir", loopMetrics?.reservoir, "U", 0),
+            metricLine(prefs.getBoolean("overlay_show_basal", false), "Basal", loopMetrics?.basalRate, "U/h", 2),
+            if (overlay && prefs.getBoolean("overlay_show_pump_state", false)) {
+                loopMetrics?.suspended?.let { if (it) "Pump suspended" else "Pump running" } ?: "Pump state —"
+            } else null,
+            metricLine(prefs.getBoolean("overlay_show_forecast", false), "Forecast", loopMetrics?.forecast, "mg/dL", 0)
+        )
         return listOf(firstLine.takeIf { it.isNotEmpty() }, age.takeIf { showAge })
-            .filterNotNull().joinToString("\n")
+            .filterNotNull().plus(optionalLines).joinToString("\n")
+    }
+
+    private fun fetchLoopMetrics(base: String, token: String): LoopMetrics? {
+        val connection = (URL("$base/api/v1/devicestatus.json?count=20").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 10000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+            if (token.isNotBlank()) {
+                setRequestProperty("api-secret", sha1(token))
+                setRequestProperty("Authorization", "Bearer $token")
+            }
+        }
+        val body = try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw NightscoutHttpException(code)
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+        val array = JSONArray(body)
+        return (0 until array.length())
+            .mapNotNull { index -> parseLoopMetrics(array.optJSONObject(index)) }
+            .filter {
+                it.iob != null || it.cob != null || it.uploaderBattery != null || it.pumpBattery != null ||
+                    it.reservoir != null || it.basalRate != null || it.suspended != null || it.forecast != null || it.hasLoopData
+            }
+            .maxByOrNull { it.timestamp }
+    }
+
+    private fun parseLoopMetrics(obj: org.json.JSONObject?): LoopMetrics? {
+        if (obj == null) return null
+        val timestamp = runCatching { java.time.Instant.parse(obj.optString("created_at")).toEpochMilli() }
+            .getOrElse {
+                if (obj.has("date")) obj.optLong("date", 0L)
+                else runCatching { java.time.Instant.parse(obj.optString("dateString")).toEpochMilli() }.getOrDefault(0L)
+            }
+        return LoopMetrics(
+            iob = findMetric(obj, setOf("iob")),
+            cob = findMetric(obj, setOf("cob", "mealcob")),
+            uploaderBattery = findMetric(obj, setOf("uploaderbattery"))
+                ?: findMetric(obj.optJSONObject("uploader"), setOf("battery", "percent")),
+            pumpBattery = findMetric(obj.optJSONObject("pump"), setOf("batterypercent", "percent")),
+            reservoir = findMetric(obj.optJSONObject("pump"), setOf("reservoir")),
+            basalRate = findMetric(obj.optJSONObject("openaps")?.optJSONObject("enacted"), setOf("rate"))
+                ?: findMetric(obj.optJSONObject("loop")?.optJSONObject("enacted"), setOf("rate")),
+            suspended = findBoolean(obj.optJSONObject("pump"), setOf("suspended")),
+            forecast = findMetric(obj.optJSONObject("openaps")?.optJSONObject("suggested"), setOf("eventualbg"))
+                ?: findMetric(obj.optJSONObject("loop")?.optJSONObject("suggested"), setOf("eventualbg")),
+            hasLoopData = obj.has("openaps") || obj.has("loop"),
+            timestamp = timestamp
+        )
+    }
+
+    private fun findBoolean(value: Any?, names: Set<String>): Boolean? = when (value) {
+        is Boolean -> value
+        is org.json.JSONObject -> {
+            val keys = value.keys().asSequence().toList()
+            keys.firstNotNullOfOrNull { key ->
+                val normalized = key.filter(Char::isLetterOrDigit).lowercase(Locale.ROOT)
+                if (normalized in names) findBoolean(value.opt(key), names) else null
+            } ?: keys.firstNotNullOfOrNull { key -> findBoolean(value.opt(key), names) }
+        }
+        is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { index -> findBoolean(value.opt(index), names) }
+        else -> null
+    }
+
+    private fun findMetric(value: Any?, names: Set<String>): Double? = when (value) {
+        is Number -> value.toDouble().takeIf { it.isFinite() }
+        is org.json.JSONObject -> {
+            val keys = value.keys().asSequence().toList()
+            keys.firstNotNullOfOrNull { key ->
+                val normalized = key.filter(Char::isLetterOrDigit).lowercase(Locale.ROOT)
+                if (normalized in names) findMetric(value.opt(key), names) else null
+            } ?: keys.firstNotNullOfOrNull { key -> findMetric(value.opt(key), names) }
+        }
+        is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { index -> findMetric(value.opt(index), names) }
+        else -> null
     }
 
     private fun isGlucoseStale(): Boolean = latest?.let {
