@@ -727,11 +727,11 @@ class MainActivity : Activity() {
             page.setBackgroundColor(backgroundColor())
             overlayView?.background = overlayPanelBackground(prefs.getInt("overlay_style", 0))
             updateReadingUi()
+            refreshOverlayGeometry()
             accessFields.visibility = View.GONE
             configureAccess.visibility = View.VISIBLE
             refreshData()
             scheduleRefresh()
-            updateReadingUi()
             if (!overlayUpdateFailed) {
                 statusMessage?.apply {
                     text = when {

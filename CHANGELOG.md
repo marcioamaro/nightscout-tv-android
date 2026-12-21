@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.16
+
+### Bug fixes
+
+- Refresh and resize the floating window immediately after saving settings.
+
 ## v1.4.15
 
 ### Improvements
