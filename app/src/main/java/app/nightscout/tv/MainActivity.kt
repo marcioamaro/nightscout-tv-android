@@ -159,7 +159,7 @@ class MainActivity : Activity() {
         trendText = TextView(this).apply {
             text = trendArrow(latest?.direction); textSize = 50f; gravity = Gravity.CENTER
             setTextColor(readingColor(latest?.sgv))
-            visibility = if (isGlucoseStale()) View.GONE else View.VISIBLE
+            visibility = if (isGlucoseStale() || isGlucoseOutOfDisplayRange()) View.GONE else View.VISIBLE
         }
         glucoseText = TextView(this).apply {
             text = glucoseDisplayText()
@@ -1201,7 +1201,7 @@ class MainActivity : Activity() {
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
             paint.style = android.graphics.Paint.Style.FILL_AND_STROKE
             paint.strokeWidth = dp(1).toFloat()
-            visibility = if (isGlucoseStale() || !prefs.getBoolean("overlay_show_trend", true)) View.GONE else View.VISIBLE
+            visibility = if (isGlucoseStale() || isGlucoseOutOfDisplayRange() || !prefs.getBoolean("overlay_show_trend", true)) View.GONE else View.VISIBLE
         }
         overlayGlucose = TextView(this).apply {
             text = glucoseDisplayText(); textSize = 24f; gravity = Gravity.CENTER
@@ -1528,7 +1528,7 @@ class MainActivity : Activity() {
         glucoseText?.setTypeface(android.graphics.Typeface.DEFAULT, if (isGlucoseStale()) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         trendText?.text = trendArrow(latest?.direction)
         trendText?.setTextColor(readingColor(latest?.sgv))
-        trendText?.visibility = if (isGlucoseStale()) View.GONE else View.VISIBLE
+        trendText?.visibility = if (isGlucoseStale() || isGlucoseOutOfDisplayRange()) View.GONE else View.VISIBLE
         detailText?.text = detail()
         detailText?.setTextColor(detailColor())
         readingStatusText?.text = if (isGlucoseStale()) "Reading is stale" else ""
@@ -1538,7 +1538,7 @@ class MainActivity : Activity() {
         overlayGlucose?.setTextColor(glucoseDisplayColor())
         overlayTrend?.text = trendArrow(latest?.direction)
         overlayTrend?.setTextColor(readingColor(latest?.sgv))
-        overlayTrend?.visibility = if (isGlucoseStale() || !prefs.getBoolean("overlay_show_trend", true)) View.GONE else View.VISIBLE
+        overlayTrend?.visibility = if (isGlucoseStale() || isGlucoseOutOfDisplayRange() || !prefs.getBoolean("overlay_show_trend", true)) View.GONE else View.VISIBLE
         overlayDetail?.text = detail(overlay = true).trim()
         overlayDetail?.setTextColor(detailColor())
         overlayDetail?.visibility = if (overlayDetail?.text.isNullOrBlank()) View.GONE else View.VISIBLE
@@ -1715,8 +1715,12 @@ class MainActivity : Activity() {
     private fun glucoseDisplayText(): String = when {
         latest == null -> "—"
         isGlucoseStale() -> "---"
+        latest!!.sgv < 40 -> "LOW"
+        latest!!.sgv > 399 -> "HIGH"
         else -> formatOverlayGlucose(latest!!)
     }
+
+    private fun isGlucoseOutOfDisplayRange(): Boolean = latest?.sgv?.let { it < 40 || it > 399 } == true
 
     private fun glucoseDisplayColor(): Int = if (isGlucoseStale()) Color.RED else readingColor(latest?.sgv)
 

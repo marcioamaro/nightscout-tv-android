@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.23
+
+### Improvements
+
+- Show LOW below 40 mg/dL and HIGH above 399 mg/dL instead of the numeric glucose reading.
+- Hide the trend arrow while LOW or HIGH is displayed.
+
 ## v1.4.22
 
 ### Improvements
