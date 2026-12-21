@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.21
+
+### Bug fixes
+
+- Use the Nightscout field names `uploaderBattery`, `bridgeBattery`, and `receiverBattery` for battery options and displayed values; read bridge and receiver values separately from the same record.
+
 ## v1.4.20
 
 ### Improvements
