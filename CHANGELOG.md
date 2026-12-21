@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.15
+
+### Improvements
+
+- Add a configurable equal margin between floating-window content and all four borders.
+- Include the selected margin in the automatically calculated window dimensions.
+
 ## v1.4.14
 
 ### Improvements

@@ -44,7 +44,7 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 
 - Full-screen glucose reading with trend arrow, delta, and reading age.
 - Compact floating glucose window that stays over other TV apps.
-- Adjustable floating glucose and trend font size and opacity. The window trims to its content and resizes to fit the selected font and enabled details.
+- Adjustable floating glucose and trend font size, equal margin on all four sides, and opacity. The window resizes to fit the selected fonts, margin, and enabled details.
 - Place the floating window flush against any screen corner or drag it freely; corner placement stays anchored when resized.
 - Saving settings opens a single floating window with the saved size and position.
 - Organize configuration options into five numbered sections for navigation with an Android TV remote.

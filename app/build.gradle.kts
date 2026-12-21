@@ -13,7 +13,7 @@ android {
         applicationId = "app.nightscout.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.4.14"
+        versionCode = 20
+        versionName = "1.4.15"
     }
 }

@@ -595,6 +595,32 @@ class MainActivity : Activity() {
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
+        val marginDp = prefs.getInt("overlay_margin_dp", 0).coerceIn(0, 30)
+        controls.addView(settingLabel("Margin from border (dp, equal on all sides)"), params(top = 4, bottom = 0))
+        val marginRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val marginValue = TextView(this).apply {
+            text = "$marginDp dp"; textSize = 13f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(115, 185, 255))
+        }
+        val marginSeek = SeekBar(this).apply {
+            max = 30
+            progress = marginDp
+            applyFocusOutline()
+        }
+        marginRow.addView(marginSeek, LinearLayout.LayoutParams(0, dp(48), 1f))
+        marginRow.addView(marginValue, LinearLayout.LayoutParams(dp(58), dp(48)))
+        controls.addView(marginRow)
+        marginSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                marginValue.text = "$progress dp"
+                if (fromUser) {
+                    prefs.edit().putInt("overlay_margin_dp", progress).apply()
+                    refreshOverlayGeometry()
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
         val positionChoice = choiceRow(
             "Window position",
             listOf("Top left", "Top right", "Bottom left", "Bottom right", "Free (drag)"),
@@ -674,6 +700,7 @@ class MainActivity : Activity() {
                 .putBoolean("overlay_show_forecast", showForecast.isChecked)
                 .putBoolean("open_on_startup", openOnStartup.isChecked)
                 .putInt("overlay_glucose_font_dp", glucoseFontSeek.progress * 2 + 8)
+                .putInt("overlay_margin_dp", marginSeek.progress)
                 .putInt("overlay_position", positionChoice.selectedItemPosition)
                 .putInt("overlay_style", windowStyleChoice.selectedItemPosition)
                 .putLong("saved_at", System.currentTimeMillis())
@@ -1132,7 +1159,8 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            setPadding(0, 0, 0, 0)
+            val marginPx = dp(prefs.getInt("overlay_margin_dp", 0).coerceIn(0, 30))
+            setPadding(marginPx, marginPx, marginPx, marginPx)
             background = overlayPanelBackground(prefs.getInt("overlay_style", 0))
         }
         val readingRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -1235,6 +1263,8 @@ class MainActivity : Activity() {
     }
 
     private fun updateOverlayTextSize(maxWidthPx: Int) {
+        val marginPx = dp(prefs.getInt("overlay_margin_dp", 0).coerceIn(0, 30))
+        val contentWidthPx = (maxWidthPx - marginPx * 2).coerceAtLeast(1)
         val desiredDp = prefs.getInt("overlay_glucose_font_dp", 48).coerceIn(8, 120).toFloat()
         overlayGlucose?.setTextSize(TypedValue.COMPLEX_UNIT_DIP, desiredDp)
         overlayTrend?.setTextSize(TypedValue.COMPLEX_UNIT_DIP, desiredDp * .75f)
@@ -1246,8 +1276,8 @@ class MainActivity : Activity() {
             if (overlayTrend?.visibility == View.VISIBLE) {
                 (overlayTrend?.paint?.measureText(overlayTrend?.text?.toString().orEmpty()) ?: 0f) + dp(3)
             } else 0f
-        if (readingWidth > maxWidthPx && readingWidth > 0f) {
-            val fittedDp = desiredDp * maxWidthPx / readingWidth
+        if (readingWidth > contentWidthPx && readingWidth > 0f) {
+            val fittedDp = desiredDp * contentWidthPx / readingWidth
             overlayGlucose?.setTextSize(TypedValue.COMPLEX_UNIT_DIP, fittedDp)
             overlayTrend?.setTextSize(TypedValue.COMPLEX_UNIT_DIP, fittedDp * .75f)
         }
@@ -1267,13 +1297,15 @@ class MainActivity : Activity() {
     }
 
     private fun measureOverlayContentWidthPx(availableWidthPx: Int): Int {
+        val marginPx = dp(prefs.getInt("overlay_margin_dp", 0).coerceIn(0, 30))
+        val contentWidthPx = (availableWidthPx - marginPx * 2).coerceAtLeast(1)
         val detailText = overlayDetail?.text?.toString()?.trim().orEmpty()
         val detailPaint = TextPaint(overlayDetail?.paint).apply {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             textSize = prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20) * resources.displayMetrics.density
         }
         val detailLayout = if (detailText.isEmpty()) null else StaticLayout.Builder
-            .obtain(detailText, 0, detailText.length, detailPaint, availableWidthPx.coerceAtLeast(1))
+            .obtain(detailText, 0, detailText.length, detailPaint, contentWidthPx)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setIncludePad(false)
             .setLineSpacing(0f, 1f)
@@ -1286,11 +1318,13 @@ class MainActivity : Activity() {
                 (overlayTrend?.paint?.measureText(overlayTrend?.text?.toString().orEmpty()) ?: 0f) + dp(3)
             } else 0f
         val contentWidth = ceil(maxOf(detailWidth, readingWidth)).toInt()
-        return contentWidth
+        return contentWidth + marginPx * 2
     }
 
     private fun requiredOverlayHeightPx(widthPx: Int): Int {
         val density = resources.displayMetrics.density
+        val marginPx = dp(prefs.getInt("overlay_margin_dp", 0).coerceIn(0, 30))
+        val contentWidthPx = (widthPx - marginPx * 2).coerceAtLeast(1)
         val detailText = overlayDetail?.text?.toString()?.trim().orEmpty()
         overlayDetailScroll?.visibility = if (detailText.isEmpty()) View.GONE else View.VISIBLE
         val detailHeight = if (detailText.isEmpty()) 0 else {
@@ -1298,7 +1332,7 @@ class MainActivity : Activity() {
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 textSize = prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20) * density
             }
-            StaticLayout.Builder.obtain(detailText, 0, detailText.length, paint, widthPx.coerceAtLeast(1))
+            StaticLayout.Builder.obtain(detailText, 0, detailText.length, paint, contentWidthPx)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .setIncludePad(false)
                 .setLineSpacing(0f, 1f)
@@ -1307,11 +1341,11 @@ class MainActivity : Activity() {
         }
         val row = overlayGlucose?.parent?.let { it as? LinearLayout }
         row?.measure(
-            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(contentWidthPx, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         val rowHeight = row?.measuredHeight ?: 0
-        val required = rowHeight + detailHeight
+        val required = rowHeight + detailHeight + marginPx * 2
         val screenHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
         return required.coerceIn(1, screenHeight)
     }
@@ -1481,6 +1515,8 @@ class MainActivity : Activity() {
 
     private fun refreshOverlayGeometry() {
         val params = overlayParams ?: return
+        val marginPx = dp(prefs.getInt("overlay_margin_dp", 0).coerceIn(0, 30))
+        overlayView?.setPadding(marginPx, marginPx, marginPx, marginPx)
         params.width = fitOverlayWidthPx(resources.displayMetrics.widthPixels)
         params.height = requiredOverlayHeightPx(params.width)
         updateFloatingWindowPosition(params, prefs.getInt("overlay_position", 3))
