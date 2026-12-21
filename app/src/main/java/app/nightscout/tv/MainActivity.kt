@@ -100,7 +100,11 @@ class MainActivity : Activity() {
         registerDownloadReceiver()
         refreshData()
         scheduleAgeTick()
-        promptOverlayPermissionOnFirstLaunch()
+        if (prefs.getBoolean("open_on_startup", true)) {
+            openFloatingWindow()
+        } else {
+            promptOverlayPermissionOnFirstLaunch()
+        }
     }
 
     private fun render() {
@@ -534,7 +538,7 @@ class MainActivity : Activity() {
         val showForecast = contentToggle("Loop glucose forecast", "overlay_show_forecast", default = false)
         val openOnStartup = CheckBox(this).apply {
             text = "Open on startup"
-            isChecked = prefs.getBoolean("open_on_startup", false)
+            isChecked = prefs.getBoolean("open_on_startup", true)
             textSize = 14f
             setTextColor(Color.WHITE)
             buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(115, 225, 255))
@@ -727,7 +731,10 @@ class MainActivity : Activity() {
             page.setBackgroundColor(backgroundColor())
             overlayView?.background = overlayPanelBackground(prefs.getInt("overlay_style", 0))
             updateReadingUi()
-            refreshOverlayGeometry()
+            overlayView?.post {
+                updateReadingUi()
+                refreshOverlayGeometry()
+            }
             accessFields.visibility = View.GONE
             configureAccess.visibility = View.VISIBLE
             refreshData()

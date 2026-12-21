@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.17
+
+### Bug fixes
+
+- Apply optional floating-window display settings after saving, once the recreated window is attached.
+- Open the floating window when the app starts by default; the setting can be turned off.
+
 ## v1.4.16
 
 ### Bug fixes
