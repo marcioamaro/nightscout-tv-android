@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.22
+
+### Improvements
+
+- Keep only the Uploader Batt. option and remove duplicate bridge and receiver battery display items.
+
 ## v1.4.21
 
 ### Bug fixes
