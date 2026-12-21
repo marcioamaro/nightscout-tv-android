@@ -81,11 +81,7 @@ class MainActivity : Activity() {
 
     companion object {
         private var activeOverlayOwner: MainActivity? = null
-        private const val MIN_WINDOW_SIZE_DP = 10
         private const val MIN_WINDOW_WIDTH_DP = 30
-        private const val DEFAULT_WINDOW_SIZE_DP = 120
-        private const val MAX_WINDOW_SIZE_DP = 300
-        private const val WINDOW_SIZE_STEP_DP = 5
         private const val LOOP_METRICS_MAX_AGE_MS = 15 * 60_000L
     }
 
@@ -545,12 +541,33 @@ class MainActivity : Activity() {
             applyFocusOutline()
         }
         controls.addView(openOnStartup, LinearLayout.LayoutParams(-1, dp(44)))
-        var windowWidthDp = maxOf(MIN_WINDOW_WIDTH_DP, snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP)))
-        controls.addView(settingLabel("Window width"), params(top = 6, bottom = 2))
-        val widthSeek = dimensionSliderRow(controls, "Width", windowWidthDp, "overlay_width_dp", MIN_WINDOW_WIDTH_DP) { value ->
-            windowWidthDp = value
-            updateFloatingWindowSize(windowWidthDp)
+        val glucoseFontSize = prefs.getInt("overlay_glucose_font_dp", 48).coerceIn(8, 120)
+        controls.addView(settingLabel("Floating glucose and trend font size (dp)"), params(top = 6, bottom = 0))
+        val glucoseFontRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val glucoseFontValue = TextView(this).apply {
+            text = "$glucoseFontSize dp"; textSize = 13f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(115, 185, 255))
         }
+        val glucoseFontSeek = SeekBar(this).apply {
+            max = 56
+            progress = (glucoseFontSize - 8) / 2
+            applyFocusOutline()
+        }
+        glucoseFontRow.addView(glucoseFontSeek, LinearLayout.LayoutParams(0, dp(48), 1f))
+        glucoseFontRow.addView(glucoseFontValue, LinearLayout.LayoutParams(dp(58), dp(48)))
+        controls.addView(glucoseFontRow)
+        glucoseFontSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val size = 8 + progress * 2
+                glucoseFontValue.text = "$size dp"
+                if (fromUser) {
+                    prefs.edit().putInt("overlay_glucose_font_dp", size).apply()
+                    refreshOverlayGeometry()
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
         val detailFontSize = prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20)
         controls.addView(settingLabel("All details font size (dp)"), params(top = 4, bottom = 0))
         val detailFontRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -572,13 +589,11 @@ class MainActivity : Activity() {
                 detailFontValue.text = "$size dp"
                 if (fromUser) {
                     prefs.edit().putInt("overlay_detail_font_sp", size).apply()
-                    overlayParams?.let { updateOverlayTextSize(it.width) }
+                    refreshOverlayGeometry()
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                refreshOverlayGeometry()
-            }
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
         val positionChoice = choiceRow(
             "Window position",
@@ -658,7 +673,7 @@ class MainActivity : Activity() {
                 .putBoolean("overlay_show_pump_state", showPumpState.isChecked)
                 .putBoolean("overlay_show_forecast", showForecast.isChecked)
                 .putBoolean("open_on_startup", openOnStartup.isChecked)
-                .putInt("overlay_width_dp", widthSeek.progress * WINDOW_SIZE_STEP_DP + MIN_WINDOW_WIDTH_DP)
+                .putInt("overlay_glucose_font_dp", glucoseFontSeek.progress * 2 + 8)
                 .putInt("overlay_position", positionChoice.selectedItemPosition)
                 .putInt("overlay_style", windowStyleChoice.selectedItemPosition)
                 .putLong("saved_at", System.currentTimeMillis())
@@ -784,46 +799,6 @@ class MainActivity : Activity() {
         setColor(if (focused) Color.rgb(20, 31, 45) else Color.rgb(16, 23, 33))
         cornerRadius = dp(8).toFloat()
         setStroke(dp(if (focused) 2 else 1), if (focused) Color.rgb(80, 165, 255) else Color.rgb(48, 64, 84))
-    }
-
-    private fun dimensionSliderRow(
-        parent: LinearLayout,
-        label: String,
-        currentDp: Int,
-        preferenceKey: String,
-        minimumDp: Int = MIN_WINDOW_SIZE_DP,
-        onChanged: (Int) -> Unit
-    ): SeekBar {
-        val snappedCurrentDp = maxOf(minimumDp, snapWindowSizeDp(currentDp))
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(settingLabel(label), LinearLayout.LayoutParams(dp(92), dp(48)))
-        val value = TextView(this).apply {
-            text = "$currentDp dp"; textSize = 13f; gravity = Gravity.CENTER
-            setTextColor(Color.rgb(115, 185, 255))
-        }
-        val seek = SeekBar(this).apply {
-            max = (MAX_WINDOW_SIZE_DP - minimumDp) / WINDOW_SIZE_STEP_DP
-            progress = (snappedCurrentDp - minimumDp) / WINDOW_SIZE_STEP_DP
-            applyFocusOutline()
-        }
-        row.addView(seek, LinearLayout.LayoutParams(0, dp(48), 1f))
-        row.addView(value, LinearLayout.LayoutParams(dp(58), dp(48)))
-        parent.addView(row)
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val size = progress * WINDOW_SIZE_STEP_DP + minimumDp
-                value.text = "$size dp"
-                onChanged(size)
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                prefs.edit().putInt(
-                    preferenceKey,
-                    (seekBar?.progress ?: 0) * WINDOW_SIZE_STEP_DP + minimumDp
-                ).apply()
-            }
-        })
-        return seek
     }
 
     private fun enableTvKeyboard(field: EditText) {
@@ -1199,10 +1174,7 @@ class MainActivity : Activity() {
         overlayDetailScroll = detailScroll
         panel.addView(detailScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val defaultWidth = maxOf(MIN_WINDOW_WIDTH_DP, snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP)))
-        val maxWidthPx = dp(defaultWidth)
-        updateOverlayTextSize(maxWidthPx)
-        val widthPx = fitOverlayWidthPx(maxWidthPx)
+        val widthPx = fitOverlayWidthPx(resources.displayMetrics.widthPixels)
         val heightPx = requiredOverlayHeightPx(widthPx)
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
@@ -1262,26 +1234,35 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun updateOverlayTextSize(width: Int) {
-        val widthDp = width / resources.displayMetrics.density
-        overlayGlucose?.textSize = (widthDp * .28f).coerceIn(2f, 38f)
-        overlayTrend?.textSize = (widthDp * .26f).coerceIn(2f, 36f)
+    private fun updateOverlayTextSize(maxWidthPx: Int) {
+        val desiredDp = prefs.getInt("overlay_glucose_font_dp", 48).coerceIn(8, 120).toFloat()
+        overlayGlucose?.setTextSize(TypedValue.COMPLEX_UNIT_DIP, desiredDp)
+        overlayTrend?.setTextSize(TypedValue.COMPLEX_UNIT_DIP, desiredDp * .75f)
         overlayDetail?.setTextSize(
             TypedValue.COMPLEX_UNIT_DIP,
             prefs.getInt("overlay_detail_font_sp", 10).coerceIn(1, 20).toFloat()
         )
+        val readingWidth = (overlayGlucose?.paint?.measureText(overlayGlucose?.text?.toString().orEmpty()) ?: 0f) +
+            if (overlayTrend?.visibility == View.VISIBLE) {
+                (overlayTrend?.paint?.measureText(overlayTrend?.text?.toString().orEmpty()) ?: 0f) + dp(3)
+            } else 0f
+        if (readingWidth > maxWidthPx && readingWidth > 0f) {
+            val fittedDp = desiredDp * maxWidthPx / readingWidth
+            overlayGlucose?.setTextSize(TypedValue.COMPLEX_UNIT_DIP, fittedDp)
+            overlayTrend?.setTextSize(TypedValue.COMPLEX_UNIT_DIP, fittedDp * .75f)
+        }
     }
 
     private fun fitOverlayWidthPx(maxWidthPx: Int): Int {
-        var candidate = maxOf(dp(MIN_WINDOW_WIDTH_DP), maxWidthPx)
+        val screenWidthPx = maxOf(dp(MIN_WINDOW_WIDTH_DP), maxWidthPx)
+        updateOverlayTextSize(screenWidthPx)
+        var candidate = screenWidthPx
         repeat(5) {
-            updateOverlayTextSize(candidate)
             val measured = measureOverlayContentWidthPx(candidate)
-            val next = maxOf(dp(MIN_WINDOW_WIDTH_DP), measured)
+            val next = maxOf(dp(MIN_WINDOW_WIDTH_DP), measured).coerceAtMost(screenWidthPx)
             if (next == candidate) return candidate
             candidate = next
         }
-        updateOverlayTextSize(candidate)
         return candidate
     }
 
@@ -1347,13 +1328,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun updateFloatingWindowSize(widthDp: Int) {
-        if (overlayParams == null) return
-        val adjustedWidthDp = maxOf(snapWindowSizeDp(widthDp), MIN_WINDOW_WIDTH_DP)
-        prefs.edit().putInt("overlay_width_dp", adjustedWidthDp).apply()
-        refreshOverlayGeometry()
-    }
-
     private fun updateFloatingWindowPosition(layout: WindowManager.LayoutParams, position: Int) {
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
@@ -1375,7 +1349,6 @@ class MainActivity : Activity() {
     private fun persistFloatingWindowGeometry(layout: WindowManager.LayoutParams) {
         val density = resources.displayMetrics.density
         prefs.edit()
-            .putInt("overlay_height_dp", snapWindowSizeDp((layout.height / density).roundToInt()))
             .putInt("overlay_x_dp", ((resources.displayMetrics.widthPixels - layout.width - layout.x) / density).roundToInt().coerceAtLeast(0))
             .putInt("overlay_y_dp", (layout.y / density).roundToInt().coerceAtLeast(0))
             .apply()
@@ -1387,12 +1360,6 @@ class MainActivity : Activity() {
         overlayView = null; overlayGlucose = null; overlayTrend = null; overlayDetail = null
         overlayDetailScroll = null; overlayParams = null
         if (activeOverlayOwner === this) activeOverlayOwner = null
-    }
-
-    private fun snapWindowSizeDp(value: Int): Int {
-        val steps = ((value - MIN_WINDOW_SIZE_DP).toFloat() / WINDOW_SIZE_STEP_DP).roundToInt()
-            .coerceIn(0, (MAX_WINDOW_SIZE_DP - MIN_WINDOW_SIZE_DP) / WINDOW_SIZE_STEP_DP)
-        return MIN_WINDOW_SIZE_DP + steps * WINDOW_SIZE_STEP_DP
     }
 
     private fun refreshData() {
@@ -1514,8 +1481,7 @@ class MainActivity : Activity() {
 
     private fun refreshOverlayGeometry() {
         val params = overlayParams ?: return
-        val maxWidthPx = dp(maxOf(MIN_WINDOW_WIDTH_DP, prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP)))
-        params.width = fitOverlayWidthPx(maxWidthPx)
+        params.width = fitOverlayWidthPx(resources.displayMetrics.widthPixels)
         params.height = requiredOverlayHeightPx(params.width)
         updateFloatingWindowPosition(params, prefs.getInt("overlay_position", 3))
         runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(overlayView, params) }

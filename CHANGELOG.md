@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.14
+
+### Improvements
+
+- Replace the floating-window width control with a floating glucose and trend font-size control.
+- Resize the floating window to the reading, trend arrow, and enabled details with no internal padding.
+
 ## v1.4.13
 
 ### Bug fixes
