@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.20
+
+### Improvements
+
+- Make the floating-window trend arrow thicker and easier to see.
+- Add Close floating window and Open floating window buttons beside Close settings.
+
 ## v1.4.19
 
 ### Improvements

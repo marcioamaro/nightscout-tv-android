@@ -769,17 +769,25 @@ class MainActivity : Activity() {
         }
         closeSettings.setOnClickListener { moveTaskToBack(true) }
         actions.addView(closeSettings)
-        val restartWindow = Button(this).apply {
-            text = "Restart floating window"; isAllCaps = false
+        val closeWindow = Button(this).apply {
+            text = "Close floating window"; isAllCaps = false
+            applyButtonStyle(Color.rgb(65, 75, 90))
+        }
+        closeWindow.setOnClickListener {
+            removeFloatingWindow()
+            Toast.makeText(this, "Floating window closed", Toast.LENGTH_SHORT).show()
+        }
+        actions.addView(closeWindow)
+        val openWindow = Button(this).apply {
+            text = "Open floating window"; isAllCaps = false
             applyButtonStyle(Color.rgb(20, 119, 210))
         }
-        restartWindow.setOnClickListener {
-            removeFloatingWindow()
+        openWindow.setOnClickListener {
             openFloatingWindow()
             updateReadingUi()
             overlayView?.post { updateReadingUi(); refreshOverlayGeometry() }
         }
-        actions.addView(restartWindow)
+        actions.addView(openWindow)
         settingsColumn.addView(actions)
         statusMessage = TextView(this).apply {
             text = if (prefs.getLong("saved_at", 0L) > 0L) "Settings saved on this device." else "Edit the options and save to keep your changes."
@@ -1194,6 +1202,8 @@ class MainActivity : Activity() {
             maxLines = 1; includeFontPadding = false; setPadding(0, 0, 0, 0)
             setTextColor(readingColor(latest?.sgv))
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            paint.style = android.graphics.Paint.Style.FILL_AND_STROKE
+            paint.strokeWidth = dp(1).toFloat()
             visibility = if (isGlucoseStale() || !prefs.getBoolean("overlay_show_trend", true)) View.GONE else View.VISIBLE
         }
         overlayGlucose = TextView(this).apply {
