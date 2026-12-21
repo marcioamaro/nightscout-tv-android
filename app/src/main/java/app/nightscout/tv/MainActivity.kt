@@ -769,6 +769,17 @@ class MainActivity : Activity() {
         }
         closeSettings.setOnClickListener { moveTaskToBack(true) }
         actions.addView(closeSettings)
+        val restartWindow = Button(this).apply {
+            text = "Restart floating window"; isAllCaps = false
+            applyButtonStyle(Color.rgb(20, 119, 210))
+        }
+        restartWindow.setOnClickListener {
+            removeFloatingWindow()
+            openFloatingWindow()
+            updateReadingUi()
+            overlayView?.post { updateReadingUi(); refreshOverlayGeometry() }
+        }
+        actions.addView(restartWindow)
         settingsColumn.addView(actions)
         statusMessage = TextView(this).apply {
             text = if (prefs.getLong("saved_at", 0L) > 0L) "Settings saved on this device." else "Edit the options and save to keep your changes."

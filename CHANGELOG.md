@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.19
+
+### Improvements
+
+- Add controls to close or reopen the floating window from settings.
+
 ## v1.4.18
 
 ### Improvements
