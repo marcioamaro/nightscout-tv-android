@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.11
+
+### Improvements
+
+- Add an **Open on startup** setting to launch Nightscout TV automatically when Android TV starts.
+
 ## v1.4.10
 
 ### Improvements

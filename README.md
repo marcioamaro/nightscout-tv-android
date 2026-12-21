@@ -50,6 +50,7 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 - Organize configuration options into five numbered sections for navigation with an Android TV remote.
 - Place app version and update controls, author details, and repository and donation QR codes in the final settings section.
 - Show a dedicated banner for Nightscout TV on the Android TV home screen.
+- Optionally open Nightscout TV automatically when Android TV starts.
 - OTA updates: check GitHub for new releases from the settings screen, download the APK, and install it with Android's package installer.
 - Scan QR codes in settings to open the project repository or donation page.
 - Choose **mg/dL** or **mmol/L**.
@@ -71,7 +72,8 @@ When an update is available, Android may ask you to allow installs from Nightsco
 1. Open **Configure access** and enter the base URL of your Nightscout site, such as `https://my-nightscout.example`.
 2. Enter an access token if your site requires one. The token is sent in request headers and is not added to the URL.
 3. Choose units, glucose thresholds, theme, refresh interval, stale-reading timeout, and floating-window contents and dimensions.
-4. Choose a floating-window position, select **Save changes**, then **Open floating window**. Allow the overlay permission when Android asks.
+4. Optionally select **Open on startup** to launch the app automatically when Android TV starts.
+5. Choose a floating-window position, select **Save changes**, then **Open floating window**. Allow the overlay permission when Android asks.
 
 Use the site base URL only; do not add `/api/v1/entries.json`. The app requests `/api/v1/entries.json?count=2` itself.
 

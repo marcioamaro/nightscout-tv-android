@@ -500,6 +500,15 @@ class MainActivity : Activity() {
         val showUnit = contentToggle("Unit", "overlay_show_unit")
         val showDelta = contentToggle("Glucose change (delta)", "overlay_show_delta")
         val showAge = contentToggle("Reading age", "overlay_show_age")
+        val openOnStartup = CheckBox(this).apply {
+            text = "Open on startup"
+            isChecked = prefs.getBoolean("open_on_startup", false)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(115, 225, 255))
+            applyFocusOutline()
+        }
+        controls.addView(openOnStartup, LinearLayout.LayoutParams(-1, dp(44)))
         var windowWidthDp = snapWindowSizeDp(prefs.getInt("overlay_width_dp", DEFAULT_WINDOW_SIZE_DP))
         var windowHeightDp = snapWindowSizeDp(prefs.getInt("overlay_height_dp", DEFAULT_WINDOW_SIZE_DP))
         controls.addView(settingLabel("Window size"), params(top = 6, bottom = 2))
@@ -606,6 +615,7 @@ class MainActivity : Activity() {
                 .putBoolean("overlay_show_unit", showUnit.isChecked)
                 .putBoolean("overlay_show_delta", showDelta.isChecked)
                 .putBoolean("overlay_show_age", showAge.isChecked)
+                .putBoolean("open_on_startup", openOnStartup.isChecked)
                 .putInt("overlay_width_dp", widthSeek.progress * WINDOW_SIZE_STEP_DP + MIN_WINDOW_SIZE_DP)
                 .putInt("overlay_height_dp", heightSeek.progress * WINDOW_SIZE_STEP_DP + MIN_WINDOW_SIZE_DP)
                 .putInt("overlay_position", positionChoice.selectedItemPosition)
