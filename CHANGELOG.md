@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.24
+
+### Improvements
+
+- Add a configurable glucose delta period from 5 to 60 minutes, using 5 minutes by default and matching readings by timestamp.
+
 ## v1.4.23
 
 ### Improvements

@@ -470,6 +470,7 @@ class MainActivity : Activity() {
         val backgroundChoice = choiceRow("Background", backgroundColors, "background_color", 0)
         val textChoice = choiceRow("Text color", textColors, "text_color", 0)
         val refreshChoice = choiceRow("Refresh every", listOf("1 minute", "2 minutes", "5 minutes", "10 minutes"), "refresh_interval", 0)
+        val deltaWindowChoice = choiceRow("Delta period", listOf("5 minutes", "10 minutes", "15 minutes", "20 minutes", "30 minutes", "60 minutes"), "delta_period_index", 0)
         val staleChoice = choiceRow("Show --- after", listOf("10 minutes", "15 minutes", "20 minutes", "30 minutes", "45 minutes"), "stale_after_index", 2)
         var themedColors: Pair<Int, Int>? = when (themeChoice.selectedItemPosition) {
             1 -> 0 to 0
@@ -691,6 +692,7 @@ class MainActivity : Activity() {
                 .putInt("text_color", textChoice.selectedItemPosition)
                 .putInt("theme_index", themeChoice.selectedItemPosition)
                 .putInt("refresh_interval", refreshChoice.selectedItemPosition)
+                .putInt("delta_period_index", deltaWindowChoice.selectedItemPosition)
                 .putInt("stale_after_index", staleChoice.selectedItemPosition)
                 .putBoolean("overlay_show_trend", showTrend.isChecked)
                 .putBoolean("overlay_show_unit", showUnit.isChecked)
@@ -1434,7 +1436,8 @@ class MainActivity : Activity() {
         io.execute {
             try {
                 val token = prefs.getString("token", "").orEmpty()
-                val conn = (URL("$base/api/v1/entries.json?count=2").openConnection() as HttpURLConnection).apply {
+                val deltaMinutes = deltaPeriodMinutes()
+                val conn = (URL("$base/api/v1/entries.json?count=${deltaMinutes + 2}").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10000; readTimeout = 10000; requestMethod = "GET"
                     setRequestProperty("Accept", "application/json")
                     if (token.isNotBlank()) {
@@ -1468,7 +1471,7 @@ class MainActivity : Activity() {
                     latestLoopMetrics = loopMetrics
                     if (values.isNotEmpty()) {
                         latest = values[0]
-                        prior = values.getOrNull(1)
+                        prior = deltaReference(values)
                     }
                     updateReadingUi()
                     statusMessage?.apply { text = "Connected to Nightscout."; setTextColor(Color.rgb(112, 230, 165)) }
@@ -1512,6 +1515,16 @@ class MainActivity : Activity() {
         val time = if (obj.has("date")) obj.optLong("date") else runCatching { java.time.Instant.parse(obj.optString("dateString")).toEpochMilli() }.getOrDefault(0)
         if (time <= 0) return null
         return Reading(obj.optInt("sgv"), time, obj.optString("direction", ""))
+    }
+
+    private fun deltaPeriodMinutes(): Int = listOf(5, 10, 15, 20, 30, 60)[prefs.getInt("delta_period_index", 0).coerceIn(0, 5)]
+
+    private fun deltaReference(readings: List<Reading>): Reading? {
+        val current = readings.firstOrNull() ?: return null
+        val targetTimestamp = current.timestamp - deltaPeriodMinutes() * 60_000L
+        // Use the newest sample at or before the target time. This works with both
+        // five-minute Libre 1 samples and the denser Libre 2 stream.
+        return readings.drop(1).firstOrNull { it.timestamp <= targetTimestamp }
     }
 
     private fun scheduleRefresh() {
@@ -1569,7 +1582,7 @@ class MainActivity : Activity() {
         val unit = if (prefs.getString("unit", "mg") == "mmol") "mmol/L" else "mg/dL"
         val firstLine = buildList {
             if (!overlay || prefs.getBoolean("overlay_show_unit", true)) add(unit)
-            if (!stale && (!overlay || prefs.getBoolean("overlay_show_delta", true))) add("Δ $deltaText")
+            if (!stale && (!overlay || prefs.getBoolean("overlay_show_delta", true))) add("Δ ${deltaPeriodMinutes()}m $deltaText")
         }.joinToString(" · ")
         val showAge = !overlay || prefs.getBoolean("overlay_show_age", true)
         val loopMetrics = latestLoopMetrics?.takeIf {
