@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.25
+
+### Improvements
+
+- Show the glucose unit and delta on separate lines in the reading details.
+
 ## v1.4.24
 
 ### Improvements
