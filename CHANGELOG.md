@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.26
+
+### Improvements
+
+- Show the glucose delta followed by its unit, without the delta symbol or configured time period.
+
 ## v1.4.25
 
 ### Improvements
