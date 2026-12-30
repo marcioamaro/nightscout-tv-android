@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.31
+
+### Bug fixes and improvements
+
+- Read IOB, COB, pump details, uploader battery, and forecasts from their documented Nightscout sources, preserving independent timestamps and valid zero values.
+- Refresh glucose independently of device status and GitHub update checks, without accumulating requests.
+- Distinguish unavailable or invalid glucose and optional device data from legitimate reported values.
+
 ## v1.4.30
 
 ### Improvements

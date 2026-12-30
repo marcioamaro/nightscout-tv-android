@@ -59,7 +59,7 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 - Choose the refresh interval and when stale readings change to a red `---`.
 - Calculate the glucose delta from the two latest readings when their timestamps are no more than 10 minutes apart.
 - Choose which details appear in the floating window.
-- Optionally show IOB, COB, last loop update, Uploader Batt., pump battery, pump reservoir, basal rate, pump state, and loop glucose forecast in the floating window. Values appear when Nightscout receives them from the uploader or loop.
+- Optionally display reported IOB, COB, last loop update, uploader and pump batteries, pump reservoir, confirmed temporary basal, pump state, and glucose forecast. Values are selected independently by source and measurement time. Device status is refreshed separately from glucose when these fields are enabled; unavailable or expired values show an em dash. The app does not calculate insulin doses or estimate missing IOB/COB.
 - Automatically fit the floating-window height to its enabled details; adjust its width in settings.
 - Validate the Nightscout URL and glucose thresholds before saving.
 - Connection diagnostics for common URL, HTTP, DNS, timeout, and TLS errors.
