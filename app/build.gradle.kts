@@ -17,3 +17,8 @@ android {
         versionName = "1.4.30"
     }
 }
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

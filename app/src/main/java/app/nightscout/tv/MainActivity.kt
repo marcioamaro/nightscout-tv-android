@@ -14,6 +14,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.Layout
 import android.text.StaticLayout
@@ -39,6 +41,16 @@ import kotlin.math.ceil
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("nightscout", MODE_PRIVATE) }
     private val io = Executors.newSingleThreadExecutor()
+    private val deviceIo = Executors.newSingleThreadExecutor()
+    private val updateIo = Executors.newSingleThreadExecutor()
+    private val timer = Handler(Looper.getMainLooper())
+    private var glucoseInFlight = false
+    private var deviceInFlight = false
+    private var deviceRefresh: Runnable? = null
+    private var connectionError: String? = null
+    private var deviceError: String? = null
+    private var activeSource: Pair<String, String>? = null
+    private var sourceGeneration = 0L
     private var root: LinearLayout? = null
     private var glucoseText: TextView? = null
     private var trendText: TextView? = null
@@ -58,31 +70,19 @@ class MainActivity : Activity() {
     private var overlayParams: WindowManager.LayoutParams? = null
     private var latest: Reading? = null
     private var latestDeltaText: String? = null
-    private var latestLoopMetrics: LoopMetrics? = null
+    private var latestLoopMetrics = DeviceMetrics()
     private var refresh: Runnable? = null
     private var ageTick: Runnable? = null
     private var pendingOverlay = false
     private var pendingOverlayMovesTaskToBack = true
 
     data class Reading(val sgv: Int, val timestamp: Long, val direction: String)
-    private data class LoopMetrics(
-        val iob: Double?,
-        val cob: Double?,
-        val uploaderBattery: Double?,
-        val pumpBattery: Double?,
-        val reservoir: Double?,
-        val basalRate: Double?,
-        val suspended: Boolean?,
-        val forecast: Double?,
-        val hasLoopData: Boolean,
-        val timestamp: Long
-    )
     private data class LatestRelease(val version: String, val apkUrl: String)
 
     companion object {
         private var activeOverlayOwner: MainActivity? = null
         private const val MIN_WINDOW_WIDTH_DP = 30
-        private const val LOOP_METRICS_MAX_AGE_MS = 15 * 60_000L
+        private const val DEVICE_REFRESH_MS = 5 * 60_000L
     }
 
     private val downloadCompleteReceiver = object : BroadcastReceiver() {
@@ -99,6 +99,7 @@ class MainActivity : Activity() {
         render()
         registerDownloadReceiver()
         refreshData()
+        refreshDeviceData()
         scheduleAgeTick()
         if (prefs.getBoolean("open_on_startup", true)) {
             openFloatingWindow()
@@ -536,8 +537,8 @@ class MainActivity : Activity() {
         )
         val showPumpBattery = contentToggle("Pump battery", "overlay_show_pump_battery", default = false)
         val showReservoir = contentToggle("Pump reservoir", "overlay_show_reservoir", default = false)
-        val showBasal = contentToggle("Basal rate", "overlay_show_basal", default = false)
-        val showPumpState = contentToggle("Pump suspended state", "overlay_show_pump_state", default = false)
+        val showBasal = contentToggle("Confirmed temporary basal", "overlay_show_basal", default = false)
+        val showPumpState = contentToggle("Pump status", "overlay_show_pump_state", default = false)
         val showForecast = contentToggle("Loop glucose forecast", "overlay_show_forecast", default = false)
         val openOnStartup = CheckBox(this).apply {
             text = "Open on startup"
@@ -718,6 +719,8 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Failed to save settings", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
+            ensureSource()
+            latestDeltaText = null
             removeFloatingWindow()
             val overlayPermissionPending = !Settings.canDrawOverlays(this)
             if (overlayPermissionPending) {
@@ -742,7 +745,7 @@ class MainActivity : Activity() {
             accessFields.visibility = View.GONE
             configureAccess.visibility = View.VISIBLE
             refreshData()
-            scheduleRefresh()
+            refreshDeviceData()
             if (!overlayUpdateFailed) {
                 statusMessage?.apply {
                     text = when {
@@ -1016,7 +1019,7 @@ class MainActivity : Activity() {
             text = "Installed version: $currentVersion\nChecking GitHub for the latest version..."
             setTextColor(Color.rgb(210, 222, 235))
         }
-        io.execute {
+        updateIo.execute {
             try {
                 val connection = (URL("https://github.com/marcioamaro/nightscout-tv-android/releases.atom")
                     .openConnection() as HttpURLConnection).apply {
@@ -1444,64 +1447,148 @@ class MainActivity : Activity() {
         if (activeOverlayOwner === this) activeOverlayOwner = null
     }
 
+    private fun currentSource(): Pair<String, String> =
+        normalizeNightscoutBase(prefs.getString("url", "").orEmpty()) to prefs.getString("token", "").orEmpty()
+
+    private fun ensureSource(): Pair<String, String> {
+        val source = currentSource()
+        if (source != activeSource) {
+            activeSource = source
+            sourceGeneration++
+            latest = null
+            latestDeltaText = null
+            latestLoopMetrics = DeviceMetrics()
+            connectionError = null
+            deviceError = null
+            updateReadingUi()
+        }
+        return source
+    }
+
     private fun refreshData() {
-        val base = normalizeNightscoutBase(prefs.getString("url", "").orEmpty())
-        if (base.isEmpty()) { updateReadingUi(); scheduleRefresh(); return }
+        if (isFinishing || isDestroyed) return
+        val (base, token) = ensureSource()
+        scheduleRefresh()
+        if (base.isEmpty() || glucoseInFlight) return
+        glucoseInFlight = true
+        val generation = sourceGeneration
         io.execute {
             try {
-                val token = prefs.getString("token", "").orEmpty()
-                val conn = (URL("$base/api/v1/entries.json?count=2").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10000; readTimeout = 10000; requestMethod = "GET"
-                    setRequestProperty("Accept", "application/json")
-                    if (token.isNotBlank()) {
-                        // API v1 uses the SHA-1 of the Nightscout API secret; API v3 uses a bearer token.
-                        setRequestProperty("api-secret", sha1(token))
-                        setRequestProperty("Authorization", "Bearer $token")
-                    }
-                }
-                val body = try {
-                    val code = conn.responseCode
-                    if (code !in 200..299) throw NightscoutHttpException(code)
-                    conn.inputStream.bufferedReader().use { it.readText() }
-                } finally {
-                    conn.disconnect()
-                }
-                val responseStart = body.trimStart().removePrefix("\uFEFF")
-                if (!responseStart.startsWith("[")) {
-                    if (responseStart.startsWith("<!doctype", ignoreCase = true) ||
-                        responseStart.startsWith("<html", ignoreCase = true) || responseStart.startsWith("<")) {
-                        throw NightscoutResponseException(
-                            "URL error: the server returned HTML (DOCTYPE), not JSON. Enter the Nightscout base URL without an API route and make sure /api/v1/entries.json is accessible."
-                        )
-                    }
-                    throw NightscoutResponseException("Unexpected response: the API did not return a JSON list of readings.")
-                }
-                val array = JSONArray(body)
+                val array = readNightscoutArray(base, token, "entries.json?count=2")
                 val values = (0 until array.length()).mapNotNull { i -> parseReading(array.optJSONObject(i)) }
                     .sortedByDescending { it.timestamp }
-                val deltaText = calculateGlucoKeeperDelta(values)
-                val loopMetrics = runCatching { fetchLoopMetrics(base, token) }.getOrNull()
+                val newestEntryTime = (0 until array.length()).mapNotNull { i ->
+                    array.optJSONObject(i)?.takeIf { it.optString("type", "sgv").equals("sgv", true) }?.let(::readingTimestamp)
+                }.maxOrNull()
+                val newest = values.firstOrNull()
+                val hasValidNewest = newest != null && (newestEntryTime == null || newest.timestamp >= newestEntryTime)
                 runOnUiThread {
-                    latestLoopMetrics = loopMetrics
-                    latestDeltaText = deltaText
-                    if (values.isNotEmpty()) {
-                        latest = values[0]
+                    glucoseInFlight = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (generation != sourceGeneration) { refreshData(); return@runOnUiThread }
+                    if (newest != null && (latest == null || newest.timestamp >= latest!!.timestamp)) {
+                        latest = newest
+                        latestDeltaText = calculateGlucoKeeperDelta(values)
                     }
+                    connectionError = if (hasValidNewest) null else "Latest glucose reading unavailable or invalid."
                     updateReadingUi()
-                    statusMessage?.apply { text = "Connected to Nightscout."; setTextColor(Color.rgb(112, 230, 165)) }
+                    updateConnectionStatus()
                 }
             } catch (error: Exception) {
                 val message = describeConnectionError(error)
                 runOnUiThread {
-                    detailText?.text = message
-                    detailText?.setTextColor(Color.rgb(255, 190, 70))
-                    overlayDetail?.text = message
-                    overlayDetail?.setTextColor(Color.rgb(255, 190, 70))
-                    statusMessage?.apply { text = message; setTextColor(Color.rgb(255, 190, 70)) }
+                    glucoseInFlight = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (generation != sourceGeneration) { refreshData(); return@runOnUiThread }
+                    connectionError = message
+                    updateReadingUi()
+                    updateConnectionStatus()
                 }
             }
         }
-        scheduleRefresh()
+    }
+
+    private fun hasDeviceMetricsEnabled(): Boolean = listOf(
+        "overlay_show_iob", "overlay_show_cob", "overlay_show_loop_update",
+        "overlay_show_pump_battery", "overlay_show_reservoir", "overlay_show_basal",
+        "overlay_show_pump_state", "overlay_show_forecast"
+    ).any { prefs.getBoolean(it, false) } ||
+        prefs.getBoolean("overlay_show_uploader_battery", prefs.getBoolean("overlay_show_phone_battery", false))
+
+    private fun refreshDeviceData() {
+        if (isFinishing || isDestroyed) return
+        val (base, token) = ensureSource()
+        deviceRefresh?.let { timer.removeCallbacks(it) }
+        deviceRefresh = null
+        if (base.isEmpty() || !hasDeviceMetricsEnabled()) {
+            deviceError = null
+            return
+        }
+        deviceRefresh = Runnable { refreshDeviceData() }
+        timer.postDelayed(deviceRefresh!!, DEVICE_REFRESH_MS)
+        if (deviceInFlight) return
+        deviceInFlight = true
+        val generation = sourceGeneration
+        deviceIo.execute {
+            try {
+                val array = readNightscoutArray(base, token, "devicestatus.json?count=100")
+                val parsed = NightscoutDeviceStatus.parse(array, System.currentTimeMillis())
+                runOnUiThread {
+                    deviceInFlight = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (generation != sourceGeneration) { refreshDeviceData(); return@runOnUiThread }
+                    latestLoopMetrics = latestLoopMetrics.merge(parsed)
+                    deviceError = null
+                    updateReadingUi()
+                    updateConnectionStatus()
+                }
+            } catch (error: Exception) {
+                val message = describeConnectionError(error)
+                runOnUiThread {
+                    deviceInFlight = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (generation != sourceGeneration) { refreshDeviceData(); return@runOnUiThread }
+                    // A revoked permission or missing endpoint must not continue displaying cached device information.
+                    if (error is NightscoutHttpException && error.statusCode in listOf(401, 403, 404)) {
+                        latestLoopMetrics = DeviceMetrics()
+                    }
+                    deviceError = "Device status: $message"
+                    updateReadingUi()
+                    updateConnectionStatus()
+                }
+            }
+        }
+    }
+
+    private fun readNightscoutArray(base: String, token: String, endpoint: String): JSONArray {
+        val conn = (URL("$base/api/v1/$endpoint").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000; readTimeout = 10000; requestMethod = "GET"
+            useCaches = false
+            setRequestProperty("Accept", "application/json")
+            if (token.isNotBlank()) {
+                setRequestProperty("api-secret", sha1(token))
+                setRequestProperty("Authorization", "Bearer $token")
+            }
+        }
+        val body = try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw NightscoutHttpException(code)
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally { conn.disconnect() }
+        val response = body.trim().removePrefix("\uFEFF").trimStart()
+        if (!response.startsWith("[")) {
+            if (response.startsWith("<")) throw NightscoutResponseException("URL error: server returned HTML, not Nightscout JSON.")
+            throw NightscoutResponseException("Unexpected Nightscout response: expected a JSON array.")
+        }
+        return JSONArray(response)
+    }
+
+    private fun updateConnectionStatus() {
+        val issue = connectionError ?: deviceError
+        statusMessage?.apply {
+            text = issue ?: "Connected to Nightscout."
+            setTextColor(if (issue == null) Color.rgb(112, 230, 165) else Color.rgb(255, 190, 70))
+        }
     }
 
     private class NightscoutHttpException(val statusCode: Int) : Exception()
@@ -1524,17 +1611,34 @@ class MainActivity : Activity() {
         else -> "Network error: ${error.localizedMessage ?: error.javaClass.simpleName}"
     }
 
+    private fun readingTimestamp(obj: org.json.JSONObject): Long? {
+        return NightscoutDeviceStatus.timestamp(obj.opt("date"))
+            ?: NightscoutDeviceStatus.timestamp(obj.opt("dateString"))
+    }
+
     private fun parseReading(obj: org.json.JSONObject?): Reading? {
-        if (obj == null || !obj.has("sgv")) return null
-        val time = if (obj.has("date")) obj.optLong("date") else runCatching { java.time.Instant.parse(obj.optString("dateString")).toEpochMilli() }.getOrDefault(0)
-        if (time <= 0) return null
-        return Reading(obj.optInt("sgv"), time, obj.optString("direction", ""))
+        if (obj == null || !obj.has("sgv") || obj.isNull("sgv")) return null
+        val type = obj.optString("type", "sgv")
+        if (type.isNotEmpty() && !type.equals("sgv", ignoreCase = true)) return null
+        val time = readingTimestamp(obj)?.takeIf { it in 1..System.currentTimeMillis() } ?: return null
+        val raw = obj.opt("sgv")
+        val sgv = when ((raw as? String)?.trim()?.uppercase(Locale.ROOT)) {
+            "LOW" -> 39
+            "HIGH" -> 400
+            else -> NightscoutDeviceStatus.number(raw)?.takeIf {
+                it > 0 && it <= Int.MAX_VALUE && it == kotlin.math.floor(it)
+            }?.toInt() ?: return null
+        }
+        // Legacy CGM error codes are not actual glucose readings.
+        if (sgv in setOf(1, 2, 3, 5, 6, 9, 10, 12)) return null
+        return Reading(sgv, time, obj.optString("direction", ""))
     }
 
     private fun calculateGlucoKeeperDelta(readings: List<Reading>): String? {
         val ordered = readings.filter { it.sgv > 0 }.sortedByDescending { it.timestamp }
         val latest = ordered.getOrNull(0) ?: return null
         val previous = ordered.getOrNull(1) ?: return null
+        if (latest.sgv !in 40..399 || previous.sgv !in 40..399) return null
         val elapsed = latest.timestamp - previous.timestamp
         if (elapsed <= 0L || elapsed > 10 * 60_000L) return null
 
@@ -1555,11 +1659,11 @@ class MainActivity : Activity() {
     }
 
     private fun scheduleRefresh() {
-        refresh?.let { root?.removeCallbacks(it) }
+        refresh?.let { timer.removeCallbacks(it) }
         if (isFinishing || isDestroyed) return
         refresh = Runnable { refreshData() }
         val minutes = listOf(1, 2, 5, 10)[prefs.getInt("refresh_interval", 0).coerceIn(0, 3)]
-        root?.postDelayed(refresh!!, minutes * 60_000L)
+        timer.postDelayed(refresh!!, minutes * 60_000L)
     }
 
     private fun updateReadingUi() {
@@ -1570,7 +1674,7 @@ class MainActivity : Activity() {
         trendText?.setTextColor(readingColor(latest?.sgv))
         trendText?.visibility = if (isGlucoseStale() || isGlucoseOutOfDisplayRange()) View.GONE else View.VISIBLE
         detailText?.text = detail()
-        detailText?.setTextColor(detailColor())
+        detailText?.setTextColor(if (connectionError != null) Color.rgb(255, 190, 70) else detailColor())
         readingStatusText?.text = if (isGlucoseStale()) "Reading is stale" else ""
         readingStatusText?.setTextColor(Color.rgb(255, 133, 133))
         readingStatusText?.visibility = if (isGlucoseStale()) View.VISIBLE else View.GONE
@@ -1580,7 +1684,7 @@ class MainActivity : Activity() {
         overlayTrend?.setTextColor(readingColor(latest?.sgv))
         overlayTrend?.visibility = if (isGlucoseStale() || isGlucoseOutOfDisplayRange() || !prefs.getBoolean("overlay_show_trend", true)) View.GONE else View.VISIBLE
         overlayDetail?.text = detail(overlay = true).trim()
-        overlayDetail?.setTextColor(detailColor())
+        overlayDetail?.setTextColor(if (connectionError != null || deviceError != null) Color.rgb(255, 190, 70) else detailColor())
         overlayDetail?.visibility = if (overlayDetail?.text.isNullOrBlank()) View.GONE else View.VISIBLE
         refreshOverlayGeometry()
     }
@@ -1597,145 +1701,63 @@ class MainActivity : Activity() {
     }
 
     private fun detail(overlay: Boolean = false): String {
-        val now = latest ?: return if (overlay) "" else "Configure Nightscout below"
-        val deltaText = latestDeltaText ?: "—"
-        val seconds = (System.currentTimeMillis() - now.timestamp).coerceAtLeast(0) / 1_000L
-        val minutes = ((seconds + 30L) / 60L).toInt()
-        val age = if (minutes < 60) "$minutes min ago" else "${minutes / 60} hr ${minutes % 60} min ago"
+        val reading = latest
+        val now = System.currentTimeMillis()
         val stale = isGlucoseStale()
-        val unit = if (prefs.getString("unit", "mg") == "mmol") "mmol/L" else "mg/dL"
-        val showUnit = !overlay || prefs.getBoolean("overlay_show_unit", true)
-        val showDelta = !stale && (!overlay || prefs.getBoolean("overlay_show_delta", true))
+        val mmol = prefs.getString("unit", "mg") == "mmol"
+        val unit = if (mmol) "mmol/L" else "mg/dL"
+        val showUnit = reading != null && (!overlay || prefs.getBoolean("overlay_show_unit", true))
+        val showDelta = reading != null && !stale && (!overlay || prefs.getBoolean("overlay_show_delta", true))
+        val deltaText = latestDeltaText ?: "—"
         val unitAndDelta = when {
             showUnit && showDelta -> "$deltaText $unit"
             showUnit -> unit
             showDelta -> deltaText
             else -> null
         }
-        val showAge = !overlay || prefs.getBoolean("overlay_show_age", true)
-        val loopMetrics = latestLoopMetrics?.takeIf {
-            it.timestamp > 0L && System.currentTimeMillis() - it.timestamp in 0..LOOP_METRICS_MAX_AGE_MS
+        val age = reading?.let {
+            val minutes = ((now - it.timestamp).coerceAtLeast(0) + 30_000L) / 60_000L
+            if (minutes < 60) "$minutes min ago" else "${minutes / 60} hr ${minutes % 60} min ago"
+        }?.takeIf { !overlay || prefs.getBoolean("overlay_show_age", true) }
+        val metrics = latestLoopMetrics
+        fun format(value: Double, places: Int) = String.format(Locale.getDefault(), "%.${places}f", value)
+        fun line(enabled: Boolean, label: String, value: String?) =
+            if (overlay && enabled) "$label ${value ?: "—"}" else null
+        fun enabled(key: String) = prefs.getBoolean("overlay_show_$key", false)
+        fun battery(value: TimedMetric<BatteryMetric>?): String? = value?.fresh(now, 30)?.value?.let {
+            "${format(it.amount, if (it.unit == "%") 0 else 2)}${if (it.unit == "%") "%" else " V"}"
         }
-        fun metricLine(enabled: Boolean, label: String, value: Double?, unit: String, decimals: Int): String? {
-            if (!overlay || !enabled) return null
-            val formatted = value?.let { String.format(Locale.getDefault(), "% .${decimals}f %s", it, unit).trim() } ?: "—"
-            return "$label $formatted"
+        val controller = metrics.controllerIob?.fresh(now, 30)
+        val pumpIob = metrics.pumpIob?.fresh(now, 30)
+        val bolusIob = metrics.pumpBolusIob?.fresh(now, 30)
+        val iob = controller ?: pumpIob ?: bolusIob
+        val iobLabel = if (controller != null) "IOB" else if (pumpIob != null) "Pump IOB" else if (bolusIob != null) "Bolus IOB" else "IOB"
+        val loopAge = metrics.lastLoop?.fresh(now, 15)?.let {
+            val m = (now - it.timestamp) / 60_000
+            if (it.value == "error") "error (${m}m)" else if (m < 1) "now" else "${m}m"
         }
-        val statusAge = loopMetrics?.let { metric ->
-            val minutes = ((System.currentTimeMillis() - metric.timestamp).coerceAtLeast(0) / 60_000L)
-            when { minutes < 1 -> "now"; minutes < 60 -> "${minutes}m"; else -> "${minutes / 60}h ${minutes % 60}m" }
+        val reservoir = metrics.reservoir?.fresh(now, 30)?.value?.let {
+            it.display?.let { display -> if (display.endsWith("U", true)) display else "$display U" }
+                ?: it.amount?.let { amount -> "${format(amount, 1)} U" }
         }
-        val optionalLines = listOfNotNull(
-            metricLine(prefs.getBoolean("overlay_show_iob", false), "IOB", loopMetrics?.iob, "U", 1),
-            metricLine(prefs.getBoolean("overlay_show_cob", false), "COB", loopMetrics?.cob, "g", 0),
-            if (overlay && prefs.getBoolean("overlay_show_loop_update", false))
-                if (loopMetrics?.hasLoopData == true) "Loop ${statusAge ?: "—"}" else "Loop —" else null,
-            metricLine(prefs.getBoolean("overlay_show_uploader_battery", prefs.getBoolean("overlay_show_phone_battery", false)), "Uploader Batt.", loopMetrics?.uploaderBattery, "%", 0),
-            metricLine(prefs.getBoolean("overlay_show_pump_battery", false), "Pump batt", loopMetrics?.pumpBattery, "%", 0),
-            metricLine(prefs.getBoolean("overlay_show_reservoir", false), "Reservoir", loopMetrics?.reservoir, "U", 0),
-            metricLine(prefs.getBoolean("overlay_show_basal", false), "Basal", loopMetrics?.basalRate, "U/h", 2),
-            if (overlay && prefs.getBoolean("overlay_show_pump_state", false)) {
-                loopMetrics?.suspended?.let { if (it) "Pump suspended" else "Pump running" } ?: "Pump state —"
-            } else null,
-            metricLine(prefs.getBoolean("overlay_show_forecast", false), "Forecast", loopMetrics?.forecast, "mg/dL", 0)
+        val forecast = metrics.forecast?.fresh(now, 10)?.value?.let {
+            if (mmol) "${format(it / 18.0156, 1)} mmol/L" else "${format(it, 0)} mg/dL"
+        }
+        val lines = listOfNotNull(
+            line(enabled("iob"), iobLabel, iob?.value?.let { "${format(it, 2)} U" }),
+            line(enabled("cob"), "COB", metrics.cob?.fresh(now, 10)?.value?.let { "${format(it, 1)} g" }),
+            line(enabled("loop_update"), "Loop", loopAge),
+            line(prefs.getBoolean("overlay_show_uploader_battery", prefs.getBoolean("overlay_show_phone_battery", false)),
+                "Uploader Batt.", battery(metrics.uploaderBattery)),
+            line(enabled("pump_battery"), "Pump batt", battery(metrics.pumpBattery)),
+            line(enabled("reservoir"), "Reservoir", reservoir),
+            line(enabled("basal"), "Temp basal", metrics.activeTempBasal(now)?.value?.let { "${format(it.rate, 3)} U/h" }),
+            line(enabled("pump_state"), "Pump", metrics.pumpState?.fresh(now, 15)?.value),
+            line(enabled("forecast"), "Forecast", forecast),
+            connectionError, deviceError?.takeIf { overlay && hasDeviceMetricsEnabled() }
         )
-        return listOf(unitAndDelta, age.takeIf { showAge })
-            .filterNotNull().plus(optionalLines).joinToString("\n")
-    }
-
-    private fun fetchLoopMetrics(base: String, token: String): LoopMetrics? {
-        val connection = (URL("$base/api/v1/devicestatus.json?count=20").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 10000
-            requestMethod = "GET"
-            setRequestProperty("Accept", "application/json")
-            if (token.isNotBlank()) {
-                setRequestProperty("api-secret", sha1(token))
-                setRequestProperty("Authorization", "Bearer $token")
-            }
-        }
-        val body = try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw NightscoutHttpException(code)
-            connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-        val array = JSONArray(body)
-        val statuses = (0 until array.length())
-            .mapNotNull { index -> parseLoopMetrics(array.optJSONObject(index)) }
-            .filter {
-                it.iob != null || it.cob != null || it.uploaderBattery != null || it.pumpBattery != null ||
-                    it.reservoir != null || it.basalRate != null || it.suspended != null || it.forecast != null || it.hasLoopData
-            }
-        val latest = statuses.maxByOrNull { it.timestamp } ?: return null
-        val newestFirst = statuses.sortedByDescending { it.timestamp }
-        return latest.copy(
-            uploaderBattery = newestFirst.firstNotNullOfOrNull { it.uploaderBattery }
-        )
-    }
-
-    private fun parseLoopMetrics(obj: org.json.JSONObject?): LoopMetrics? {
-        if (obj == null) return null
-        val timestamp = runCatching { java.time.Instant.parse(obj.optString("created_at")).toEpochMilli() }
-            .getOrElse {
-                if (obj.has("date")) obj.optLong("date", 0L)
-                else runCatching { java.time.Instant.parse(obj.optString("dateString")).toEpochMilli() }.getOrDefault(0L)
-            }
-        val uploaderBattery = findMetricExact(obj, setOf("uploaderbattery"))
-        return LoopMetrics(
-            iob = findMetric(obj, setOf("iob")),
-            cob = findMetric(obj, setOf("cob", "mealcob")),
-            uploaderBattery = uploaderBattery,
-            pumpBattery = findMetric(obj.optJSONObject("pump"), setOf("batterypercent", "percent")),
-            reservoir = findMetric(obj.optJSONObject("pump"), setOf("reservoir")),
-            basalRate = findMetric(obj.optJSONObject("openaps")?.optJSONObject("enacted"), setOf("rate"))
-                ?: findMetric(obj.optJSONObject("loop")?.optJSONObject("enacted"), setOf("rate")),
-            suspended = findBoolean(obj.optJSONObject("pump"), setOf("suspended")),
-            forecast = findMetric(obj.optJSONObject("openaps")?.optJSONObject("suggested"), setOf("eventualbg"))
-                ?: findMetric(obj.optJSONObject("loop")?.optJSONObject("suggested"), setOf("eventualbg")),
-            hasLoopData = obj.has("openaps") || obj.has("loop"),
-            timestamp = timestamp
-        )
-    }
-
-    private fun findBoolean(value: Any?, names: Set<String>): Boolean? = when (value) {
-        is Boolean -> value
-        is org.json.JSONObject -> {
-            val keys = value.keys().asSequence().toList()
-            keys.firstNotNullOfOrNull { key ->
-                val normalized = key.filter(Char::isLetterOrDigit).lowercase(Locale.ROOT)
-                if (normalized in names) findBoolean(value.opt(key), names) else null
-            } ?: keys.firstNotNullOfOrNull { key -> findBoolean(value.opt(key), names) }
-        }
-        is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { index -> findBoolean(value.opt(index), names) }
-        else -> null
-    }
-
-    private fun findMetric(value: Any?, names: Set<String>): Double? = when (value) {
-        is Number -> value.toDouble().takeIf { it.isFinite() }
-        is org.json.JSONObject -> {
-            val keys = value.keys().asSequence().toList()
-            keys.firstNotNullOfOrNull { key ->
-                val normalized = key.filter(Char::isLetterOrDigit).lowercase(Locale.ROOT)
-                if (normalized in names) findMetric(value.opt(key), names) else null
-            } ?: keys.firstNotNullOfOrNull { key -> findMetric(value.opt(key), names) }
-        }
-        is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { index -> findMetric(value.opt(index), names) }
-        else -> null
-    }
-
-    private fun findMetricExact(value: Any?, names: Set<String>): Double? = when (value) {
-        is Number -> value.toDouble().takeIf { it.isFinite() }
-        is org.json.JSONObject -> {
-            val keys = value.keys().asSequence().toList()
-            keys.firstNotNullOfOrNull { key ->
-                val normalized = key.filter(Char::isLetterOrDigit).lowercase(Locale.ROOT)
-                if (normalized in names) findMetricExact(value.opt(key), names) else null
-            } ?: keys.firstNotNullOfOrNull { key -> findMetricExact(value.opt(key), names) }
-        }
-        is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { index -> findMetricExact(value.opt(index), names) }
-        else -> null
+        return (listOfNotNull(unitAndDelta, age) + lines).joinToString("\n")
+            .ifBlank { if (!overlay && reading == null) "Configure Nightscout below" else "" }
     }
 
     private fun isGlucoseStale(): Boolean = latest?.let {
@@ -1744,13 +1766,13 @@ class MainActivity : Activity() {
     } ?: false
 
     private fun scheduleAgeTick() {
-        ageTick?.let { root?.removeCallbacks(it) }
+        ageTick?.let { timer.removeCallbacks(it) }
         if (isFinishing || isDestroyed) return
         ageTick = Runnable {
             updateReadingUi()
             scheduleAgeTick()
         }
-        root?.postDelayed(ageTick!!, 60_000)
+        timer.postDelayed(ageTick!!, 60_000)
     }
 
     private fun glucoseDisplayText(): String = when {
@@ -1829,16 +1851,20 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        refresh?.let { root?.removeCallbacks(it) }
+        refresh?.let { timer.removeCallbacks(it) }
         refresh = null
-        ageTick?.let { root?.removeCallbacks(it) }
+        ageTick?.let { timer.removeCallbacks(it) }
         ageTick = null
         if (downloadReceiverRegistered) {
             runCatching { unregisterReceiver(downloadCompleteReceiver) }
             downloadReceiverRegistered = false
         }
         removeFloatingWindow()
+        deviceRefresh?.let { timer.removeCallbacks(it) }
+        deviceRefresh = null
         super.onDestroy()
         io.shutdownNow()
+        deviceIo.shutdownNow()
+        updateIo.shutdownNow()
     }
 }
