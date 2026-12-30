@@ -1599,8 +1599,9 @@ class MainActivity : Activity() {
     private fun detail(overlay: Boolean = false): String {
         val now = latest ?: return if (overlay) "" else "Configure Nightscout below"
         val deltaText = latestDeltaText ?: "—"
-        val minutes = ((System.currentTimeMillis() - now.timestamp).coerceAtLeast(0) / 60_000.0).roundToInt()
-        val age = when { minutes < 1 -> "now"; minutes < 60 -> "${minutes} min ago"; else -> "${minutes / 60} hr ${minutes % 60} min ago" }
+        val seconds = (System.currentTimeMillis() - now.timestamp).coerceAtLeast(0) / 1_000L
+        val minutes = ((seconds + 30L) / 60L).toInt()
+        val age = if (minutes < 60) "$minutes min ago" else "${minutes / 60} hr ${minutes % 60} min ago"
         val stale = isGlucoseStale()
         val unit = if (prefs.getString("unit", "mg") == "mmol") "mmol/L" else "mg/dL"
         val showUnit = !overlay || prefs.getBoolean("overlay_show_unit", true)

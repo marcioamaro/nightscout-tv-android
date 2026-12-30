@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.30
+
+### Improvements
+
+- Round reading age to the nearest minute using the M5 Nightscout monitor's method.
+
 ## v1.4.29
 
 ### Improvements
