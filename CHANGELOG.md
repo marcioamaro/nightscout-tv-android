@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.29
+
+### Improvements
+
+- Calculate the delta from the two latest numeric readings when they are no more than 10 minutes apart, matching GlucoKeeper.
+
 ## v1.4.28
 
 ### Bug fixes

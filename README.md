@@ -57,7 +57,7 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 - Customize critical-low, low, high, and critical-high thresholds, with color preview.
 - Choose preset themes or customize background and reading colors.
 - Choose the refresh interval and when stale readings change to a red `---`.
-- Use the glucose delta calculated by Nightscout so the value matches the site.
+- Calculate the glucose delta from the two latest readings when their timestamps are no more than 10 minutes apart.
 - Choose which details appear in the floating window.
 - Optionally show IOB, COB, last loop update, Uploader Batt., pump battery, pump reservoir, basal rate, pump state, and loop glucose forecast in the floating window. Values appear when Nightscout receives them from the uploader or loop.
 - Automatically fit the floating-window height to its enabled details; adjust its width in settings.
@@ -78,7 +78,7 @@ When an update is available, Android may ask you to allow installs from Nightsco
 4. Optionally select **Open on startup** to launch the app automatically when Android TV starts.
 5. Choose a floating-window position, select **Save changes**, then **Open floating window**. Allow the overlay permission when Android asks.
 
-Use the site base URL only; do not add `/api/v1/entries.json`. The app requests recent entries from `/api/v1/entries.json` and uses their timestamps for the selected delta period.
+Use the site base URL only; do not add `/api/v1/entries.json`. The app requests recent entries from `/api/v1/entries.json` and uses their timestamps for the delta calculation.
 
 Default thresholds are 55 / 70 / 180 / 250 mg/dL. Readings below the critical-low or above the critical-high threshold are red; low and high readings are yellow; readings between the low and high limits are green.
 

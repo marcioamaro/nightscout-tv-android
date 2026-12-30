@@ -1479,7 +1479,7 @@ class MainActivity : Activity() {
                 val array = JSONArray(body)
                 val values = (0 until array.length()).mapNotNull { i -> parseReading(array.optJSONObject(i)) }
                     .sortedByDescending { it.timestamp }
-                val deltaText = runCatching { fetchNightscoutDelta(base, token) }.getOrNull()
+                val deltaText = calculateGlucoKeeperDelta(values)
                 val loopMetrics = runCatching { fetchLoopMetrics(base, token) }.getOrNull()
                 runOnUiThread {
                     latestLoopMetrics = loopMetrics
@@ -1531,25 +1531,27 @@ class MainActivity : Activity() {
         return Reading(obj.optInt("sgv"), time, obj.optString("direction", ""))
     }
 
-    private fun fetchNightscoutDelta(base: String, token: String): String? {
-        val connection = (URL("$base/api/v2/properties/delta").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 10000
-            requestMethod = "GET"
-            setRequestProperty("Accept", "application/json")
-            if (token.isNotBlank()) {
-                setRequestProperty("api-secret", sha1(token))
-                setRequestProperty("Authorization", "Bearer $token")
+    private fun calculateGlucoKeeperDelta(readings: List<Reading>): String? {
+        val ordered = readings.filter { it.sgv > 0 }.sortedByDescending { it.timestamp }
+        val latest = ordered.getOrNull(0) ?: return null
+        val previous = ordered.getOrNull(1) ?: return null
+        val elapsed = latest.timestamp - previous.timestamp
+        if (elapsed <= 0L || elapsed > 10 * 60_000L) return null
+
+        val delta = latest.sgv - previous.sgv
+        if (prefs.getString("unit", "mg") != "mmol") {
+            return when {
+                delta > 0 -> "+$delta"
+                else -> delta.toString()
             }
         }
-        val body = try {
-            val code = connection.responseCode
-            if (code !in 200..299) return null
-            connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
+
+        val roundedMmol = String.format(Locale.US, "%.1f", delta / 18.0156).toDouble()
+        return when {
+            roundedMmol == 0.0 -> "0.0"
+            roundedMmol > 0 -> "+" + String.format(Locale.US, "%.1f", roundedMmol)
+            else -> String.format(Locale.US, "%.1f", roundedMmol)
         }
-        return runCatching { org.json.JSONObject(body).optString("display").takeIf { it.isNotBlank() } }.getOrNull()
     }
 
     private fun scheduleRefresh() {
