@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.27
+
+### Improvements
+
+- Use the delta calculated by Nightscout and remove the local delta-period setting.
+- Round the displayed reading age to the nearest minute to match Nightscout more closely.
+
 ## v1.4.26
 
 ### Improvements

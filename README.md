@@ -57,7 +57,7 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 - Customize critical-low, low, high, and critical-high thresholds, with color preview.
 - Choose preset themes or customize background and reading colors.
 - Choose the refresh interval and when stale readings change to a red `---`.
-- Choose the time period used to calculate the glucose delta (5 minutes by default); the app uses reading timestamps to select the historical value for that period.
+- Use the glucose delta calculated by Nightscout so the value matches the site.
 - Choose which details appear in the floating window.
 - Optionally show IOB, COB, last loop update, Uploader Batt., pump battery, pump reservoir, basal rate, pump state, and loop glucose forecast in the floating window. Values appear when Nightscout receives them from the uploader or loop.
 - Automatically fit the floating-window height to its enabled details; adjust its width in settings.

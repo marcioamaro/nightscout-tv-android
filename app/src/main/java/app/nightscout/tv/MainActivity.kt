@@ -57,7 +57,7 @@ class MainActivity : Activity() {
     private var downloadReceiverRegistered = false
     private var overlayParams: WindowManager.LayoutParams? = null
     private var latest: Reading? = null
-    private var prior: Reading? = null
+    private var latestDeltaText: String? = null
     private var latestLoopMetrics: LoopMetrics? = null
     private var refresh: Runnable? = null
     private var ageTick: Runnable? = null
@@ -470,7 +470,6 @@ class MainActivity : Activity() {
         val backgroundChoice = choiceRow("Background", backgroundColors, "background_color", 0)
         val textChoice = choiceRow("Text color", textColors, "text_color", 0)
         val refreshChoice = choiceRow("Refresh every", listOf("1 minute", "2 minutes", "5 minutes", "10 minutes"), "refresh_interval", 0)
-        val deltaWindowChoice = choiceRow("Delta period", listOf("5 minutes", "10 minutes", "15 minutes", "20 minutes", "30 minutes", "60 minutes"), "delta_period_index", 0)
         val staleChoice = choiceRow("Show --- after", listOf("10 minutes", "15 minutes", "20 minutes", "30 minutes", "45 minutes"), "stale_after_index", 2)
         var themedColors: Pair<Int, Int>? = when (themeChoice.selectedItemPosition) {
             1 -> 0 to 0
@@ -692,7 +691,6 @@ class MainActivity : Activity() {
                 .putInt("text_color", textChoice.selectedItemPosition)
                 .putInt("theme_index", themeChoice.selectedItemPosition)
                 .putInt("refresh_interval", refreshChoice.selectedItemPosition)
-                .putInt("delta_period_index", deltaWindowChoice.selectedItemPosition)
                 .putInt("stale_after_index", staleChoice.selectedItemPosition)
                 .putBoolean("overlay_show_trend", showTrend.isChecked)
                 .putBoolean("overlay_show_unit", showUnit.isChecked)
@@ -1436,8 +1434,7 @@ class MainActivity : Activity() {
         io.execute {
             try {
                 val token = prefs.getString("token", "").orEmpty()
-                val deltaMinutes = deltaPeriodMinutes()
-                val conn = (URL("$base/api/v1/entries.json?count=${deltaMinutes + 2}").openConnection() as HttpURLConnection).apply {
+                val conn = (URL("$base/api/v1/entries.json?count=2").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10000; readTimeout = 10000; requestMethod = "GET"
                     setRequestProperty("Accept", "application/json")
                     if (token.isNotBlank()) {
@@ -1466,12 +1463,13 @@ class MainActivity : Activity() {
                 val array = JSONArray(body)
                 val values = (0 until array.length()).mapNotNull { i -> parseReading(array.optJSONObject(i)) }
                     .sortedByDescending { it.timestamp }
+                val deltaText = runCatching { fetchNightscoutDelta(base, token) }.getOrNull()
                 val loopMetrics = runCatching { fetchLoopMetrics(base, token) }.getOrNull()
                 runOnUiThread {
                     latestLoopMetrics = loopMetrics
+                    latestDeltaText = deltaText
                     if (values.isNotEmpty()) {
                         latest = values[0]
-                        prior = deltaReference(values)
                     }
                     updateReadingUi()
                     statusMessage?.apply { text = "Connected to Nightscout."; setTextColor(Color.rgb(112, 230, 165)) }
@@ -1517,14 +1515,25 @@ class MainActivity : Activity() {
         return Reading(obj.optInt("sgv"), time, obj.optString("direction", ""))
     }
 
-    private fun deltaPeriodMinutes(): Int = listOf(5, 10, 15, 20, 30, 60)[prefs.getInt("delta_period_index", 0).coerceIn(0, 5)]
-
-    private fun deltaReference(readings: List<Reading>): Reading? {
-        val current = readings.firstOrNull() ?: return null
-        val targetTimestamp = current.timestamp - deltaPeriodMinutes() * 60_000L
-        // Use the newest sample at or before the target time. This works with both
-        // five-minute Libre 1 samples and the denser Libre 2 stream.
-        return readings.drop(1).firstOrNull { it.timestamp <= targetTimestamp }
+    private fun fetchNightscoutDelta(base: String, token: String): String? {
+        val connection = (URL("$base/api/v2/properties/delta").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 10000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+            if (token.isNotBlank()) {
+                setRequestProperty("api-secret", sha1(token))
+                setRequestProperty("Authorization", "Bearer $token")
+            }
+        }
+        val body = try {
+            val code = connection.responseCode
+            if (code !in 200..299) return null
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+        return runCatching { org.json.JSONObject(body).optString("display").takeIf { it.isNotBlank() } }.getOrNull()
     }
 
     private fun scheduleRefresh() {
@@ -1571,12 +1580,8 @@ class MainActivity : Activity() {
 
     private fun detail(overlay: Boolean = false): String {
         val now = latest ?: return if (overlay) "" else "Configure Nightscout below"
-        val delta = prior?.let { now.sgv - it.sgv }
-        val deltaText = delta?.let { d ->
-            if (prefs.getString("unit", "mg") == "mmol") String.format(Locale.getDefault(), "%+.1f", d / 18.0182)
-            else String.format(Locale.getDefault(), "%+d", d)
-        } ?: "—"
-        val minutes = ((System.currentTimeMillis() - now.timestamp).coerceAtLeast(0) / 60_000)
+        val deltaText = latestDeltaText ?: "—"
+        val minutes = ((System.currentTimeMillis() - now.timestamp).coerceAtLeast(0) / 60_000.0).roundToInt()
         val age = when { minutes < 1 -> "now"; minutes < 60 -> "${minutes} min ago"; else -> "${minutes / 60} hr ${minutes % 60} min ago" }
         val stale = isGlucoseStale()
         val unit = if (prefs.getString("unit", "mg") == "mmol") "mmol/L" else "mg/dL"
