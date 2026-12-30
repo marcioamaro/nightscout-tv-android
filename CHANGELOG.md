@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.32
+
+### Bug fixes and improvements
+
+- Keep the floating window and Nightscout refreshes active when Android closes the settings screen.
+- Show a stale warning and reading age when glucose expires, even when the age display is disabled.
+- Stop the floating window service when the window is closed.
+
 ## v1.4.31
 
 ### Bug fixes and improvements

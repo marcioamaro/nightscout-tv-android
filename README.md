@@ -66,6 +66,8 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 - Configurable automatic refresh every 1, 2, 5, or 10 minutes from Nightscout API v1.
 - Nightscout URL and token fields can be hidden after saving and reopened when needed.
 
+The floating window runs in a foreground service so closing the settings screen keeps the window and its refresh schedule active. Select **Close floating window** to stop it. If glucose expires, the window shows a red `---`, a stale warning and the reading age even when age is hidden. A fresh reading clears that warning.
+
 The floating window uses Android's draw-over-other-apps permission. It is an overlay for Android TV, rather than Android's native phone-style Picture-in-Picture mode.
 
 When an update is available, Android may ask you to allow installs from Nightscout TV and confirm the installation.
