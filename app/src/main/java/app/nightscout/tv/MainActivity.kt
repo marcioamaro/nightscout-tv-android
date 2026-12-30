@@ -1018,29 +1018,24 @@ class MainActivity : Activity() {
         }
         io.execute {
             try {
-                val connection = (URL("https://api.github.com/repos/marcioamaro/nightscout-tv-android/releases/latest")
+                val connection = (URL("https://github.com/marcioamaro/nightscout-tv-android/releases.atom")
                     .openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10000
                     readTimeout = 10000
                     requestMethod = "GET"
-                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("Accept", "application/atom+xml")
                     setRequestProperty("User-Agent", "Nightscout-TV-Android")
                 }
-                val releaseJson = try {
+                val releaseFeed = try {
                     val code = connection.responseCode
                     if (code !in 200..299) throw java.io.IOException("GitHub returned HTTP $code")
                     connection.inputStream.bufferedReader().use { it.readText() }
                 } finally {
                     connection.disconnect()
                 }
-                val json = org.json.JSONObject(releaseJson)
-                val latestVersion = json.optString("tag_name").removePrefix("v")
-                val assets = json.optJSONArray("assets")
-                val apkUrl = assets?.let { list ->
-                    (0 until list.length()).mapNotNull { list.optJSONObject(it) }
-                        .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
-                        ?.optString("browser_download_url")
-                }.orEmpty()
+                val latestVersion = latestReleaseVersionFromAtom(releaseFeed)
+                    ?: throw java.io.IOException("GitHub release feed has no version tag")
+                val apkUrl = "https://github.com/marcioamaro/nightscout-tv-android/releases/download/v$latestVersion/nightscout-tv-android-v$latestVersion.apk"
                 if (latestVersion.isBlank()) throw java.io.IOException("GitHub release has no version tag")
                 runOnUiThread {
                     updateCheckInProgress = false
@@ -1075,6 +1070,27 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    private fun latestReleaseVersionFromAtom(feed: String): String? = runCatching {
+        val parser = org.xmlpull.v1.XmlPullParserFactory.newInstance().newPullParser()
+        parser.setInput(feed.reader())
+        var insideEntry = false
+        var event = parser.eventType
+        while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                org.xmlpull.v1.XmlPullParser.START_TAG -> when (parser.name) {
+                    "entry" -> insideEntry = true
+                    "id" -> if (insideEntry) {
+                        val id = parser.nextText()
+                        Regex("/v([^/]+)$").find(id)?.groupValues?.get(1)?.let { return@runCatching it }
+                    }
+                }
+                org.xmlpull.v1.XmlPullParser.END_TAG -> if (parser.name == "entry") insideEntry = false
+            }
+            event = parser.next()
+        }
+        null
+    }.getOrNull()
 
     private fun compareVersions(first: String, second: String): Int {
         val firstParts = Regex("\\d+").findAll(first).mapNotNull { it.value.toIntOrNull() }.toList()

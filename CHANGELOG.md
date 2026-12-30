@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.28
+
+### Bug fixes
+
+- Check GitHub's release feed instead of its rate-limited releases API when looking for updates.
+
 ## v1.4.27
 
 ### Improvements
