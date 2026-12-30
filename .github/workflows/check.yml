@@ -1,25 +1,40 @@
-name: Verify previous OTA signing certificate
+name: Publish verified Nightscout TV v1.4.32
 on:
   push:
     branches: ["fix/verify-ota-1.4.32"]
 permissions:
-  contents: read
+  contents: write
 jobs:
-  verify:
+  release:
     runs-on: ubuntu-latest
     steps:
-      - name: Check previous release and prepare local signing tools
+      - name: Validate signed release against previous install and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o previous.apk https://github.com/marcioamaro/nightscout-tv-android/releases/download/v1.4.31/nightscout-tv-android-v1.4.31.apk
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$signer" verify --print-certs previous.apk | tee cert.txt
+          apk=nightscout-tv-android-v1.4.32.apk
+          target=eb9338c601db71dd8c8e5d99f18bcd15ce2a9b22
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "$target"
+          gh api -H 'Accept: application/vnd.github.raw+json' repos/$GH_REPO/git/blobs/e7f31f6035c42aebaaec6faf83970034755aefec > "$apk"
+          echo "703a87f6745575a2d0bc68d44de2afd93d8d1a635acf58a78a658deece836f76  $apk" | sha256sum -c -
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
+          "$tools/apksigner" verify --print-certs "$apk" | tee cert.txt
           grep -iq 'c7b2fc980d70e4debfeed96ae802791a2af29942ae1167b9c34efa124f26a6e5' cert.txt
-          sudo apt-get update -qq
-          apt-get download apksigner libapksig-java
-          sha256sum *.deb
-      - uses: actions/upload-artifact@v4
-        with:
-          name: local-signing-tools
-          path: "*.deb"
-          retention-days: 1
+          "$tools/aapt" dump badging "$apk" > details.txt
+          grep -F "package: name='app.nightscout.tv' versionCode='37' versionName='1.4.32'" details.txt
+          cat > notes.md <<'EOF'
+          ### Floating window reliability
+          - Keep the floating window and Nightscout refreshes active when Android closes the settings screen.
+          - Show a clear warning and reading age when glucose becomes stale. The expired value stays hidden until a fresh reading arrives.
+          - Close the floating window to stop its foreground service.
+
+          Install the attached APK over v1.4.31. The signing certificate is unchanged.
+
+          SHA-256: `703a87f6745575a2d0bc68d44de2afd93d8d1a635acf58a78a658deece836f76`
+          EOF
+          gh release create v1.4.32 "$apk" --target "$target" --title "Nightscout TV v1.4.32 – Floating window reliability" --notes-file notes.md --latest
+          gh release view v1.4.32 --json url,isDraft,assets,targetCommitish
+          gh release download v1.4.32 --pattern "$apk" --dir published
+          cmp "$apk" "published/$apk"
