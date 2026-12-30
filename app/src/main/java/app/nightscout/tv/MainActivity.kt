@@ -1580,9 +1580,13 @@ class MainActivity : Activity() {
         val age = when { minutes < 1 -> "now"; minutes < 60 -> "${minutes} min ago"; else -> "${minutes / 60} hr ${minutes % 60} min ago" }
         val stale = isGlucoseStale()
         val unit = if (prefs.getString("unit", "mg") == "mmol") "mmol/L" else "mg/dL"
-        val headerLines = buildList {
-            if (!overlay || prefs.getBoolean("overlay_show_unit", true)) add(unit)
-            if (!stale && (!overlay || prefs.getBoolean("overlay_show_delta", true))) add("Δ ${deltaPeriodMinutes()}m $deltaText")
+        val showUnit = !overlay || prefs.getBoolean("overlay_show_unit", true)
+        val showDelta = !stale && (!overlay || prefs.getBoolean("overlay_show_delta", true))
+        val unitAndDelta = when {
+            showUnit && showDelta -> "$deltaText $unit"
+            showUnit -> unit
+            showDelta -> deltaText
+            else -> null
         }
         val showAge = !overlay || prefs.getBoolean("overlay_show_age", true)
         val loopMetrics = latestLoopMetrics?.takeIf {
@@ -1611,7 +1615,7 @@ class MainActivity : Activity() {
             } else null,
             metricLine(prefs.getBoolean("overlay_show_forecast", false), "Forecast", loopMetrics?.forecast, "mg/dL", 0)
         )
-        return headerLines.plus(age.takeIf { showAge })
+        return listOf(unitAndDelta, age.takeIf { showAge })
             .filterNotNull().plus(optionalLines).joinToString("\n")
     }
 
