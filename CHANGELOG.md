@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.33
+
+### Glucose delta
+
+- Compare the last two distinct glucose sample times even when recent entries are duplicated or mixed with other data.
+- Keep the previous sample through partial refreshes and settings changes. Equal readings show 0 mg/dL or 0.0 mmol/L.
+- Keep the dash when no reliable comparison is available.
+
 ## v1.4.32
 
 ### Bug fixes and improvements
