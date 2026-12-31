@@ -57,7 +57,7 @@ To install wirelessly, connect ADB to the TV first. Enable Developer options and
 - Customize critical-low, low, high, and critical-high thresholds, with color preview.
 - Choose preset themes or customize background and reading colors.
 - Choose the refresh interval and when stale readings change to a red `---`.
-- Calculate the glucose delta from the two latest readings when their timestamps are no more than 10 minutes apart.
+- Calculate the glucose delta from the two latest distinct reading times up to 10 minutes apart. Equal readings show 0 (0.0 mmol/L). A dash means the change is unavailable.
 - Choose which details appear in the floating window.
 - Optionally display reported IOB, COB, last loop update, uploader and pump batteries, pump reservoir, confirmed temporary basal, pump state, and glucose forecast. Values are selected independently by source and measurement time. Device status is refreshed separately from glucose when these fields are enabled; unavailable or expired values show an em dash. The app does not calculate insulin doses or estimate missing IOB/COB.
 - Automatically fit the floating-window height to its enabled details; adjust its width in settings.
