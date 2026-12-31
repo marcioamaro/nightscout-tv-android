@@ -697,7 +697,6 @@ class MainActivity : Activity(), TvMonitor.Preview {
                 return@setOnClickListener
             }
             monitor.ensureSource()
-            monitor.latestDeltaText = null
             // Keep the foreground service running while the layout is replaced.
             monitor.detachWindow()
             val overlayPermissionPending = !Settings.canDrawOverlays(this)

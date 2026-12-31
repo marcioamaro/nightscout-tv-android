@@ -100,12 +100,11 @@ internal class TvMonitor private constructor(context: Context) :
     private var overlayDetail: TextView? = null
     private var overlayDetailScroll: ScrollView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
-    var latest: Reading? = null
-    var latestDeltaText: String? = null
+    private val history = GlucoseHistory()
+    val latest: Reading? get() = history.latest
     private var latestLoopMetrics = DeviceMetrics()
     private var refresh: Runnable? = null
     private var ageTick: Runnable? = null
-    data class Reading(val sgv: Int, val timestamp: Long, val direction: String)
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     fun thresholdKey(index: Int) = listOf("critical_low_mg", "low_mg", "high_mg", "critical_high_mg")[index]
     private fun thresholdDefault(index: Int) = floatArrayOf(55f, 70f, 180f, 250f)[index]
@@ -383,8 +382,7 @@ internal class TvMonitor private constructor(context: Context) :
         if (source != activeSource) {
             activeSource = source
             sourceGeneration++
-            latest = null
-            latestDeltaText = null
+            history.clear()
             latestLoopMetrics = DeviceMetrics()
             connectionError = null
             deviceError = null
@@ -402,11 +400,10 @@ internal class TvMonitor private constructor(context: Context) :
         val generation = sourceGeneration
         io.execute {
             try {
-                val array = readNightscoutArray(base, token, "entries.json?count=2")
-                val values = (0 until array.length()).mapNotNull { i -> parseReading(array.optJSONObject(i)) }
-                    .sortedByDescending { it.timestamp }
+                val array = readNightscoutArray(base, token, "entries.json?count=12")
+                val values = GlucoseHistory.parse(array, System.currentTimeMillis())
                 val newestEntryTime = (0 until array.length()).mapNotNull { i ->
-                    array.optJSONObject(i)?.takeIf { it.optString("type", "sgv").equals("sgv", true) }?.let(::readingTimestamp)
+                    array.optJSONObject(i)?.takeIf { it.optString("type", "sgv").equals("sgv", true) }?.let { GlucoseHistory.readingTimestamp(it) }
                 }.maxOrNull()
                 val newest = values.firstOrNull()
                 val hasValidNewest = newest != null && (newestEntryTime == null || newest.timestamp >= newestEntryTime)
@@ -414,10 +411,7 @@ internal class TvMonitor private constructor(context: Context) :
                     glucoseInFlight = false
                     if (!running) return@runOnUiThread
                     if (generation != sourceGeneration) { refreshData(); return@runOnUiThread }
-                    if (newest != null && (latest == null || newest.timestamp >= latest!!.timestamp)) {
-                        latest = newest
-                        latestDeltaText = calculateGlucoKeeperDelta(values)
-                    }
+                    history.accept(values)
                     connectionError = if (hasValidNewest) null else "Latest glucose reading unavailable or invalid."
                     updateReadingUi()
                     updateConnectionStatus()
@@ -531,53 +525,6 @@ internal class TvMonitor private constructor(context: Context) :
         else -> "Network error: ${error.localizedMessage ?: error.javaClass.simpleName}"
     }
 
-    private fun readingTimestamp(obj: org.json.JSONObject): Long? {
-        return NightscoutDeviceStatus.timestamp(obj.opt("date"))
-            ?: NightscoutDeviceStatus.timestamp(obj.opt("dateString"))
-    }
-
-    private fun parseReading(obj: org.json.JSONObject?): Reading? {
-        if (obj == null || !obj.has("sgv") || obj.isNull("sgv")) return null
-        val type = obj.optString("type", "sgv")
-        if (type.isNotEmpty() && !type.equals("sgv", ignoreCase = true)) return null
-        val time = readingTimestamp(obj)?.takeIf { it in 1..System.currentTimeMillis() } ?: return null
-        val raw = obj.opt("sgv")
-        val sgv = when ((raw as? String)?.trim()?.uppercase(Locale.ROOT)) {
-            "LOW" -> 39
-            "HIGH" -> 400
-            else -> NightscoutDeviceStatus.number(raw)?.takeIf {
-                it > 0 && it <= Int.MAX_VALUE && it == kotlin.math.floor(it)
-            }?.toInt() ?: return null
-        }
-        // Legacy CGM error codes are not actual glucose readings.
-        if (sgv in setOf(1, 2, 3, 5, 6, 9, 10, 12)) return null
-        return Reading(sgv, time, obj.optString("direction", ""))
-    }
-
-    private fun calculateGlucoKeeperDelta(readings: List<Reading>): String? {
-        val ordered = readings.filter { it.sgv > 0 }.sortedByDescending { it.timestamp }
-        val latest = ordered.getOrNull(0) ?: return null
-        val previous = ordered.getOrNull(1) ?: return null
-        if (latest.sgv !in 40..399 || previous.sgv !in 40..399) return null
-        val elapsed = latest.timestamp - previous.timestamp
-        if (elapsed <= 0L || elapsed > 10 * 60_000L) return null
-
-        val delta = latest.sgv - previous.sgv
-        if (prefs.getString("unit", "mg") != "mmol") {
-            return when {
-                delta > 0 -> "+$delta"
-                else -> delta.toString()
-            }
-        }
-
-        val roundedMmol = String.format(Locale.US, "%.1f", delta / 18.0156).toDouble()
-        return when {
-            roundedMmol == 0.0 -> "0.0"
-            roundedMmol > 0 -> "+" + String.format(Locale.US, "%.1f", roundedMmol)
-            else -> String.format(Locale.US, "%.1f", roundedMmol)
-        }
-    }
-
     private fun scheduleRefresh() {
         refresh?.let { timer.removeCallbacks(it) }
         if (!running) return
@@ -623,7 +570,7 @@ internal class TvMonitor private constructor(context: Context) :
         val unit = if (mmol) "mmol/L" else "mg/dL"
         val showUnit = reading != null && (!overlay || prefs.getBoolean("overlay_show_unit", true))
         val showDelta = reading != null && !stale && (!overlay || prefs.getBoolean("overlay_show_delta", true))
-        val deltaText = latestDeltaText ?: "—"
+        val deltaText = history.deltaText(mmol) ?: "—"
         val unitAndDelta = when {
             showUnit && showDelta -> "$deltaText $unit"
             showUnit -> unit
